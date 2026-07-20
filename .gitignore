@@ -1,0 +1,66 @@
+# Dependencies & caches
+**/node_modules/
+**/venv/
+**/.venv/
+**/.pub-cache/
+.pub-cache/
+.flutter/
+**/__pycache__/
+**/*.pyc
+**/.dart_tool/
+**/.packages
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/pubspec.lock.bak
+
+# Build outputs
+**/build/
+**/dist/
+**/.vite/
+BabyGo-front/android/.gradle/
+BabyGo-front/android/local.properties
+BabyGo-front/android/app/libs/
+**/*.apk
+**/*.aab
+**/*.ipa
+**/*.exe
+**/*.dll
+**/*.so
+**/*.dylib
+
+# IDE / OS
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+
+# Secrets & local env
+**/.env
+**/.env.*
+!**/.env.example
+**/credentials.json
+**/secrets.*
+**/*.pem
+**/*.jks
+**/*.keystore
+
+# Logs & debug dumps
+*.log
+*_run.log
+backend_err.log
+debug_*.png
+encouragement_check*.txt
+tmp_plan.json
+
+# Flutter ephemeral / generated noise
+BabyGo-front/windows/flutter/ephemeral/
+BabyGo-front/linux/flutter/ephemeral/
+BabyGo-front/macos/Flutter/ephemeral/
+BabyGo-front/ios/Flutter/Flutter.podspec
+BabyGo-front/ios/Pods/
+
+# Coverage / test artifacts
+**/coverage/
+**/.pytest_cache/
