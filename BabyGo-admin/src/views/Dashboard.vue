@@ -26,8 +26,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { User, Baby, ClipboardList, Timer, CheckCircle, Gift } from '@element-plus/icons-vue'
+import { User, Avatar, List, Timer, CircleCheck, Present } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
+import { BRAND, CHART_COLORS } from '@/config/theme'
 import { adminApi } from '@/api'
 import { ElMessage } from 'element-plus'
 
@@ -48,11 +49,11 @@ const taskChartRef = ref()
 
 const statCards = computed(() => [
   { label: '家长用户', value: stats.value.userCount, icon: User, iconClass: 'user-icon' },
-  { label: '儿童档案', value: stats.value.childCount, icon: Baby, iconClass: 'child-icon' },
-  { label: '任务配置', value: stats.value.taskCount, icon: ClipboardList, iconClass: 'task-icon' },
+  { label: '儿童档案', value: stats.value.childCount, icon: Avatar, iconClass: 'child-icon' },
+  { label: '任务配置', value: stats.value.taskCount, icon: List, iconClass: 'task-icon' },
   { label: '番茄专注', value: stats.value.tomatoCount, icon: Timer, iconClass: 'tomato-icon' },
-  { label: '打卡记录', value: stats.value.checkCount, icon: CheckCircle, iconClass: 'check-icon' },
-  { label: '积分奖励', value: stats.value.rewardCount, icon: Gift, iconClass: 'reward-icon' }
+  { label: '打卡记录', value: stats.value.checkCount, icon: CircleCheck, iconClass: 'check-icon' },
+  { label: '积分奖励', value: stats.value.rewardCount, icon: Present, iconClass: 'reward-icon' }
 ])
 
 const loadDashboard = async () => {
@@ -80,8 +81,8 @@ const initCheckChart = () => {
       smooth: true,
       data: stats.value.weekCheckValues,
       areaStyle: { opacity: 0.3 },
-      lineStyle: { color: '#667eea', width: 3 },
-      itemStyle: { color: '#667eea' }
+      lineStyle: { color: BRAND.primary, width: 3 },
+      itemStyle: { color: BRAND.primary }
     }]
   })
 }
@@ -89,7 +90,7 @@ const initCheckChart = () => {
 const initTaskChart = () => {
   if (!taskChartRef.value) return
   const chart = echarts.init(taskChartRef.value)
-  const colors = ['#667eea', '#f093fb', '#4facfe', '#43e97b', '#fa709a']
+  const colors = CHART_COLORS
   const data = (stats.value.checkTypeDist || []).map((item, i) => ({
     ...item,
     itemStyle: { color: colors[i % colors.length] }
@@ -138,7 +139,7 @@ onMounted(loadDashboard)
   margin-right: 20px;
 }
 .stat-icon .el-icon { font-size: 24px; }
-.user-icon { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; }
+.user-icon { background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-primary-dark) 100%); color: #fff; }
 .child-icon { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: #fff; }
 .task-icon { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: #fff; }
 .tomato-icon { background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%); color: #fff; }

@@ -78,7 +78,7 @@ const handleLogin = async () => {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-primary-dark) 100%);
 }
 
 .login-card {
@@ -98,7 +98,7 @@ const handleLogin = async () => {
   margin: 0;
   font-size: 28px;
   font-weight: 600;
-  color: #667eea;
+  color: var(--brand-primary);
 }
 
 .login-header p {

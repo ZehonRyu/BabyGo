@@ -64,7 +64,7 @@ const formItems = computed(() =>
 const load = async () => {
   loading.value = true
   try {
-    raw.value = (await adminApi.getSystemConfig()) as any[]
+    raw.value = (await adminApi.getSystemConfig()) as unknown as any[]
   } finally {
     loading.value = false
   }
@@ -79,7 +79,7 @@ const save = async () => {
       if (item.type === 'number') value = String(item.numberValue)
       return { key: item.key, value, description: item.description }
     })
-    raw.value = (await adminApi.updateSystemConfig({ items })) as any[]
+    raw.value = (await adminApi.updateSystemConfig({ items })) as unknown as any[]
     ElMessage.success('配置已保存')
   } catch (e) {
     ElMessage.error('保存失败')

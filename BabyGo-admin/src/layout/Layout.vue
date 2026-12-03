@@ -44,15 +44,15 @@
 import { computed } from 'vue'
 import { useStore } from '@/store'
 import { useRouter } from 'vue-router'
-import { 
-  LayoutDashboard, 
-  User, 
-  Baby, 
-  ClipboardList, 
-  Timer, 
-  Gift, 
-  FileText, 
-  CheckCircle,
+import {
+  DataBoard,
+  User,
+  Avatar,
+  List,
+  Timer,
+  Present,
+  Document,
+  CircleCheck,
   Setting,
   View,
   ArrowDown
@@ -63,15 +63,15 @@ const store = useStore()
 const router = useRouter()
 
 const menuItems = [
-  { path: '/dashboard', label: '数据概览', icon: LayoutDashboard },
+  { path: '/dashboard', label: '数据概览', icon: DataBoard },
   { path: '/user', label: '用户管理', icon: User },
-  { path: '/child', label: '儿童档案', icon: Baby },
-  { path: '/task', label: '任务配置', icon: ClipboardList },
-  { path: '/check', label: '打卡记录', icon: CheckCircle },
+  { path: '/child', label: '儿童档案', icon: Avatar },
+  { path: '/task', label: '任务配置', icon: List },
+  { path: '/check', label: '打卡记录', icon: CircleCheck },
   { path: '/content-review', label: '内容巡检', icon: View },
   { path: '/tomato', label: '番茄专注', icon: Timer },
-  { path: '/reward', label: '积分奖励', icon: Gift },
-  { path: '/promise', label: '亲子承诺', icon: FileText },
+  { path: '/reward', label: '积分奖励', icon: Present },
+  { path: '/promise', label: '亲子承诺', icon: Document },
   { path: '/settings', label: '系统配置', icon: Setting }
 ]
 
@@ -106,7 +106,7 @@ const handleLogout = () => {
 
 .layout-sidebar {
   width: 220px;
-  background: linear-gradient(180deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(180deg, var(--brand-primary) 0%, var(--brand-primary-dark) 100%);
   color: #fff;
   display: flex;
   flex-direction: column;
