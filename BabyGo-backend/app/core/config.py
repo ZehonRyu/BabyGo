@@ -23,7 +23,13 @@ class Settings(BaseSettings):
     
     CONTENT_SECURITY_ACCESS_KEY: Optional[str] = None
     CONTENT_SECURITY_SECRET: Optional[str] = None
-    
+
+    # 语音助手（单轮指令解析）
+    AI_BASE_URL: str = "https://api.initapi.ai"
+    AI_API_KEY: Optional[str] = None
+    AI_MODEL: str = "deepseek-v4-pro"
+    AI_TIMEOUT_SECONDS: int = 10
+
     LOG_LEVEL: str = "INFO"
     
     class Config:

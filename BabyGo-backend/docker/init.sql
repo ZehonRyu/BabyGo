@@ -166,4 +166,5 @@ CREATE TABLE IF NOT EXISTS promise_record (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO parent_user (phone, password_hash, nickname, is_admin) VALUES 
-('13800138000', '$2b$12$EixZaYbB.rK4fl8x2q7Meu6Q6D2V5fF5Q5Q5Q5Q5Q5Q5Q5Q5Q5Q', '管理员', TRUE);
+-- 默认管理员，密码 123456（哈希由后端 get_password_hash 生成）
+('13800138000', '$pbkdf2-sha256$29000$7n0vxbjX.l9rLcUYwzindA$y5Z8ngt0z.5/JI/oG0CrsCraeCVYaA8trik.VQXDPgA', '管理员', TRUE);

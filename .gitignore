@@ -46,6 +46,9 @@ Thumbs.db
 **/*.jks
 **/*.keystore
 
+# Runtime data（AI 助手记忆、上传文件等，会随使用不断变化）
+BabyGo-backend/data/
+
 # Logs & debug dumps
 *.log
 *_run.log

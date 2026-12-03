@@ -9,6 +9,23 @@ from app.middleware.auth import get_current_parent_user
 
 router = APIRouter(prefix="/api/reward", tags=["reward"])
 
+
+def _exchange_dict(exchange, reward, child) -> dict:
+    """兑换申请统一出参：带上申请人（孩子）信息，家长端才能看出是谁申请的。"""
+    return {
+        "id": exchange.id,
+        "child_id": exchange.child_id,
+        "child_name": getattr(child, "name", "") or "",
+        "child_avatar": getattr(child, "avatar_url", None),
+        "reward_id": exchange.reward_id,
+        "reward_name": reward.reward_name if reward else "",
+        "required_score": float(reward.required_score) if reward else 0,
+        "status": exchange.status,
+        "apply_time": exchange.apply_time,
+        "approve_time": exchange.approve_time,
+        "remark": exchange.remark,
+    }
+
 @router.post("/config", response_model=RewardConfigResponse)
 def create_reward(reward: RewardConfigCreate, current_user = Depends(get_current_parent_user), 
                   db: Session = Depends(get_db)):
@@ -50,36 +67,19 @@ def apply_exchange(exchange: RewardExchangeCreate, current_user = Depends(get_cu
     
     db_exchange = create_reward_exchange(db, exchange)
     
-    return {
-        "id": db_exchange.id,
-        "child_id": db_exchange.child_id,
-        "reward_id": db_exchange.reward_id,
-        "reward_name": reward.reward_name,
-        "required_score": reward.required_score,
-        "status": db_exchange.status,
-        "apply_time": db_exchange.apply_time,
-        "approve_time": db_exchange.approve_time,
-        "remark": db_exchange.remark
-    }
+    return _exchange_dict(db_exchange, reward, child)
 
 @router.get("/exchange/list", response_model=list[RewardExchangeResponse])
 def list_exchanges(status: int = None, current_user = Depends(get_current_parent_user), 
                    db: Session = Depends(get_db)):
     exchanges = get_reward_exchanges_by_parent(db, current_user.id, status)
     result = []
+    child_cache = {}
     for exchange in exchanges:
         reward = get_reward_config_by_id(db, exchange.reward_id)
-        result.append({
-            "id": exchange.id,
-            "child_id": exchange.child_id,
-            "reward_id": exchange.reward_id,
-            "reward_name": reward.reward_name if reward else "",
-            "required_score": reward.required_score if reward else 0,
-            "status": exchange.status,
-            "apply_time": exchange.apply_time,
-            "approve_time": exchange.approve_time,
-            "remark": exchange.remark
-        })
+        if exchange.child_id not in child_cache:
+            child_cache[exchange.child_id] = get_child_by_id(db, exchange.child_id)
+        result.append(_exchange_dict(exchange, reward, child_cache[exchange.child_id]))
     return result
 
 @router.put("/exchange/{exchange_id}", response_model=RewardExchangeResponse)
@@ -95,6 +95,13 @@ def approve_exchange(exchange_id: int, update_data: RewardExchangeUpdate,
     
     reward = get_reward_config_by_id(db, exchange.reward_id)
 
+    # 幂等保护：已同意/已驳回的申请不能再处理一次，否则会重复扣星。
+    if exchange.status != 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该申请已处理过了" if exchange.status == 2 else "该申请已被驳回",
+        )
+
     # 在更新积分之前先记录原始积分
     balance_before = float(child.available_score)
 
@@ -106,17 +113,7 @@ def approve_exchange(exchange_id: int, update_data: RewardExchangeUpdate,
         create_score_flow(db, exchange.child_id, balance_before, score_change,
                           "exchange", "reward", exchange_id, f"兑换奖励扣减积分")
     
-    return {
-        "id": updated_exchange.id,
-        "child_id": updated_exchange.child_id,
-        "reward_id": updated_exchange.reward_id,
-        "reward_name": reward.reward_name if reward else "",
-        "required_score": reward.required_score if reward else 0,
-        "status": updated_exchange.status,
-        "apply_time": updated_exchange.apply_time,
-        "approve_time": updated_exchange.approve_time,
-        "remark": updated_exchange.remark
-    }
+    return _exchange_dict(updated_exchange, reward, child)
 
 @router.get("/score/flow", response_model=list[ScoreFlowResponse])
 def list_score_flows(child_id: int, page: int = 1, page_size: int = 20, 

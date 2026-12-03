@@ -36,6 +36,8 @@ class RewardExchangeUpdate(BaseModel):
 class RewardExchangeResponse(BaseModel):
     id: int
     child_id: int
+    child_name: str = ""
+    child_avatar: Optional[str] = None
     reward_id: int
     reward_name: str
     required_score: float

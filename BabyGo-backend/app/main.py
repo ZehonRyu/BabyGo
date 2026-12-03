@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release
+from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release, assistant
 from app.db.session import engine, Base, SessionLocal
 from app.core.config import settings
 from app.middleware.auth import JWTBearer
@@ -74,6 +74,7 @@ app.include_router(admin.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(habit.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(habit.admin_router, dependencies=[Depends(jwt_bearer)])
 app.include_router(family.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(assistant.router, dependencies=[Depends(jwt_bearer)])
 
 @app.get("/")
 def read_root():
