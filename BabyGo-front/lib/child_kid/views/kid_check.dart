@@ -5,6 +5,9 @@ import 'package:babygo_front/controllers/task_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/kid_decor.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
 
 class KidCheckView extends StatefulWidget {
   @override
@@ -52,7 +55,8 @@ class _KidCheckViewState extends State<KidCheckView> {
       final enabled = List<String>.from(plan['habit']?['enabled_types'] ?? []);
       setState(() {
         _todayPlan = plan;
-        _visibleTypes = _allCheckTypes.where((t) => enabled.contains(t['type'])).toList();
+        _visibleTypes =
+            _allCheckTypes.where((t) => enabled.contains(t['type'])).toList();
         if (_visibleTypes.isEmpty) _visibleTypes = List.from(_allCheckTypes);
       });
     } catch (e) {
@@ -119,18 +123,15 @@ class _KidCheckViewState extends State<KidCheckView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Color(0xFFfef9e7),
-      appBar: AppBar(
-        title: Text('日常打卡'),
-        backgroundColor: Color(0xFF667eea),
-      ),
+    return KidPageScaffold(
+      title: '日常打卡',
+      color: AppTokens.primary,
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             _buildCheckTypes(),
-            SizedBox(height: 30),
+            const SizedBox(height: 20),
             _buildRecentRecords(),
           ],
         ),
@@ -148,7 +149,8 @@ class _KidCheckViewState extends State<KidCheckView> {
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
-      itemCount: (_visibleTypes.isEmpty ? _allCheckTypes : _visibleTypes).length,
+      itemCount:
+          (_visibleTypes.isEmpty ? _allCheckTypes : _visibleTypes).length,
       itemBuilder: (context, index) {
         final types = _visibleTypes.isEmpty ? _allCheckTypes : _visibleTypes;
         final type = types[index];
@@ -165,7 +167,8 @@ class _KidCheckViewState extends State<KidCheckView> {
         final remaining = planItem['remaining'];
         return Card(
           elevation: 4,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: InkWell(
             onTap: () => _showCheckDialog(context, type),
             child: Padding(
@@ -180,7 +183,9 @@ class _KidCheckViewState extends State<KidCheckView> {
                       color: type['color'],
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Center(child: Icon(type['icon'], size: 22, color: Colors.white)),
+                    child: Center(
+                        child:
+                            Icon(type['icon'], size: 22, color: Colors.white)),
                   ),
                   SizedBox(height: 8),
                   Text(
@@ -191,7 +196,9 @@ class _KidCheckViewState extends State<KidCheckView> {
                   ),
                   SizedBox(height: 2),
                   Text(
-                    remaining == null ? type['desc'] : (remaining <= 0 ? '今日已满' : '还可打$remaining次'),
+                    remaining == null
+                        ? type['desc']
+                        : (remaining <= 0 ? '今日已满' : '还可打$remaining次'),
                     style: TextStyle(
                       fontSize: 11,
                       color: remaining == 0 ? Colors.orange : Colors.grey[500],
@@ -214,9 +221,10 @@ class _KidCheckViewState extends State<KidCheckView> {
       children: [
         Row(
           children: [
-            Icon(Icons.history, color: Color(0xFF667eea)),
+            Icon(Icons.history, color: AppTokens.primary),
             SizedBox(width: 8),
-            Text('最近打卡', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text('最近打卡',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           ],
         ),
         SizedBox(height: 16),
@@ -225,7 +233,8 @@ class _KidCheckViewState extends State<KidCheckView> {
             return Center(
               child: Column(
                 children: [
-                  Icon(Icons.check_circle_outline, size: 48, color: Colors.grey[300]),
+                  Icon(Icons.check_circle_outline,
+                      size: 48, color: Colors.grey[300]),
                   SizedBox(height: 16),
                   Text('还没有打卡记录', style: TextStyle(color: Colors.grey[500])),
                 ],
@@ -247,8 +256,13 @@ class _KidCheckViewState extends State<KidCheckView> {
                   ),
                   title: Text(_getCheckTypeName(record['check_type'])),
                   subtitle: Text(DateUtil.formatDateTime(record['check_time'])),
-                  trailing: ((record['score_change'] is num) && (record['score_change'] as num) > 0)
-                      ? Text('+${record['score_change']}星', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.green))
+                  trailing: ((record['score_change'] is num) &&
+                          (record['score_change'] as num) > 0)
+                      ? Text('+${record['score_change']}星',
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.green))
                       : SizedBox.shrink(),
                 ),
               );
@@ -271,89 +285,183 @@ class _KidCheckViewState extends State<KidCheckView> {
     final allowNote = _todayPlan?['habit']?['allow_kid_note'] != false;
     String? mood;
 
-    showDialog(
+    showAppFormSheet(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text('${type['label']}'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
+      title: '${type['label']}',
+      subtitle: type['type'] == 'mood' ? '记录一下现在的心情吧' : '做完啦？点下面按钮打卡',
+      icon: type['type'] == 'mood'
+          ? Icons.emoji_emotions_rounded
+          : Icons.verified_rounded,
+      kidStyle: true,
+      accent: AppTokens.kidPrimary,
+      submitText: '完成打卡',
+      children: [
+        if (type['type'] == 'mood')
+          StatefulBuilder(
+            builder: (ctx, setLocal) {
+              const moods = [
+                {'k': '开心', 'e': '😄'},
+                {'k': '平静', 'e': '😐'},
+                {'k': '委屈', 'e': '😢'},
+                {'k': '生气', 'e': '😠'},
+              ];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (type['type'] == 'mood') ...[
-                    Text('现在心情怎么样？'),
-                    SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final m in [
-                          {'k': '开心', 'e': '😄'},
-                          {'k': '平静', 'e': '😐'},
-                          {'k': '委屈', 'e': '😢'},
-                          {'k': '生气', 'e': '😠'},
-                        ])
-                          ChoiceChip(
-                            label: Text('${m['e']} ${m['k']}'),
-                            selected: mood == m['k'],
-                            onSelected: (_) => setDialogState(() => mood = m['k']),
-                          ),
-                      ],
+                  const Text(
+                    '现在心情怎么样？',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTokens.textPrimary,
                     ),
-                    SizedBox(height: 12),
-                  ],
-                  if (allowNote)
-                    AppTextField(
-                      controller: _contentController,
-                      label: type['type'] == 'mood' ? '想说的话（可选）' : '说说你做了什么',
-                      hint: '可以简单写两句～',
-                      maxLines: 3,
-                      textInputAction: TextInputAction.done,
-                    )
-                  else
-                    Text('一键打卡即可，家长关闭了备注～', style: TextStyle(color: Colors.grey)),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: moods.map((m) {
+                      final selected = mood == m['k'];
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                              right: m == moods.last ? 0 : 8),
+                          child: GestureDetector(
+                            onTap: () => setLocal(() => mood = m['k']),
+                            child: AnimatedContainer(
+                              duration: AppTokens.durationFast,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? AppTokens.kidPrimary.withOpacity(0.16)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: selected
+                                      ? AppTokens.kidPrimary
+                                      : const Color(0xFFEDE6D6),
+                                  width: selected ? 2 : 1.2,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Text(m['e']!,
+                                      style: const TextStyle(fontSize: 26)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    m['k']!,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? AppTokens.kidPrimaryDark
+                                          : AppTokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: Text('取消'),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    if (type['type'] == 'mood' && (mood == null || mood!.isEmpty)) {
-                      Get.snackbar('提示', '先选一个心情吧', snackPosition: SnackPosition.BOTTOM);
-                      return;
-                    }
-                    Navigator.of(dialogContext).pop();
-                    final content = type['type'] == 'mood'
-                        ? '心情：$mood${_contentController.text.trim().isEmpty ? '' : ' · ${_contentController.text.trim()}'}'
-                        : _contentController.text.trim();
-                    final ok = await _taskController.createCheckRecord({
-                      'child_id': child['id'],
-                      'check_type': type['type'],
-                      'content': content,
-                    });
-                    await _loadPlan();
-                    if (ok && (_todayPlan?['goal_reached'] == true)) {
-                      Get.snackbar('太棒了', '今日打卡目标完成！继续保持～', snackPosition: SnackPosition.BOTTOM);
-                    }
-                  },
-                  child: Text('打卡'),
+              );
+            },
+          ),
+        if (allowNote)
+          AppTextField(
+            controller: _contentController,
+            kidStyle: true,
+            label: type['type'] == 'mood' ? '想说的话（选填）' : '说说你做了什么',
+            hint: '可以简单写两句～',
+            maxLines: 3,
+            maxLength: 100,
+            textInputAction: TextInputAction.done,
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTokens.kidPrimary.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.touch_app_rounded,
+                    size: 20, color: AppTokens.kidPrimary),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '这次不用写字，直接点「完成打卡」就好啦～',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: AppTokens.kidPrimaryDark,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ],
-            );
-          },
-        );
+            ),
+          ),
+      ],
+      onSubmit: () async {
+        if (type['type'] == 'mood' && (mood == null || mood!.isEmpty)) {
+          Get.snackbar('还没选心情', '先选一个表情吧～',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final content = type['type'] == 'mood'
+            ? '心情：$mood${_contentController.text.trim().isEmpty ? '' : ' · ${_contentController.text.trim()}'}'
+            : _contentController.text.trim();
+        final ok = await _taskController.createCheckRecord({
+          'child_id': child['id'],
+          'check_type': type['type'],
+          'content': content,
+        });
+        await _loadPlan();
+        if (ok && (_todayPlan?['goal_reached'] == true)) {
+          Get.snackbar('太棒了', '今日打卡目标完成！继续保持～',
+              snackPosition: SnackPosition.BOTTOM);
+        } else if (ok) {
+          Get.snackbar('打卡成功', '又前进了一小步，真棒！',
+              snackPosition: SnackPosition.BOTTOM);
+        }
+        return ok;
       },
     );
   }
 
   final List<Map<String, dynamic>> _allCheckTypes = [
-    {'type': 'homework', 'label': '作业专注', 'desc': '认真完成作业', 'icon': Icons.book, 'color': Color(0xFF667eea)},
-    {'type': 'snack', 'label': '零食记录', 'desc': '记录健康零食', 'icon': Icons.fastfood, 'color': Color(0xFFf5576c)},
-    {'type': 'mood', 'label': '情绪日记', 'desc': '记录今日心情', 'icon': Icons.sentiment_satisfied, 'color': Color(0xFF4facfe)},
-    {'type': 'companion', 'label': '亲子陪伴', 'desc': '和爸爸妈妈一起', 'icon': Icons.family_restroom, 'color': Color(0xFF43e97b)},
+    {
+      'type': 'homework',
+      'label': '作业专注',
+      'desc': '认真完成作业',
+      'icon': Icons.book,
+      'color': AppTokens.primary
+    },
+    {
+      'type': 'snack',
+      'label': '零食记录',
+      'desc': '记录健康零食',
+      'icon': Icons.fastfood,
+      'color': Color(0xFFf5576c)
+    },
+    {
+      'type': 'mood',
+      'label': '情绪日记',
+      'desc': '记录今日心情',
+      'icon': Icons.sentiment_satisfied,
+      'color': Color(0xFF4facfe)
+    },
+    {
+      'type': 'companion',
+      'label': '亲子陪伴',
+      'desc': '和爸爸妈妈一起',
+      'icon': Icons.family_restroom,
+      'color': Color(0xFF43e97b)
+    },
   ];
 
   IconData _getCheckIcon(String type) {
@@ -374,7 +482,7 @@ class _KidCheckViewState extends State<KidCheckView> {
   Color _getCheckColor(String type) {
     switch (type) {
       case 'homework':
-        return Color(0xFF667eea);
+        return AppTokens.primary;
       case 'snack':
         return Color(0xFFf5576c);
       case 'mood':

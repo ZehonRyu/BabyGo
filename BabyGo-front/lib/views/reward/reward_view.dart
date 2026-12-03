@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/reward_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/widgets/child_dropdown.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:flutter/services.dart';
 
 class RewardView extends StatefulWidget {
   @override
@@ -51,15 +56,28 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('奖励管理'),
-        backgroundColor: Color(0xFF4facfe),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [
-            Tab(text: '奖励列表'),
-            Tab(text: '兑换申请'),
-            Tab(text: '积分流水'),
-          ],
+        backgroundColor: AppTokens.primary,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(kTextTabBarHeight),
+          child: Obx(() {
+            final pending = _pendingCount();
+            return TabBar(
+              controller: _tabController,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white.withOpacity(0.72),
+              indicatorColor: Colors.white,
+              indicatorWeight: 3,
+              indicatorSize: TabBarIndicatorSize.label,
+              dividerColor: Colors.transparent,
+              tabs: [
+                Tab(text: '奖励列表'),
+                Tab(text: pending > 0 ? '兑换申请 $pending' : '兑换申请'),
+                Tab(text: '积分流水'),
+              ],
+            );
+          }),
         ),
       ),
       body: TabBarView(
@@ -73,7 +91,7 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
       floatingActionButton: _tabController.index == 0
           ? FloatingActionButton(
               onPressed: _showAddRewardDialog,
-              backgroundColor: Color(0xFF4facfe),
+              backgroundColor: AppTokens.primary,
               child: Icon(Icons.add),
             )
           : null,
@@ -151,6 +169,12 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
     });
   }
 
+  int _pendingCount() {
+    return _rewardController.exchanges
+        .where((e) => Safe.asInt(Safe.mapOf(e)['status'], 0) == 1)
+        .length;
+  }
+
   Widget _buildExchangeList() {
     return Obx(() {
       if (_rewardController.exchanges.isEmpty) {
@@ -165,12 +189,40 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
           ),
         );
       }
+      // 待处理的排最前，已处理的自动沉底，家长不用翻着找。
+      final exchanges = _rewardController.exchanges.map(Safe.mapOf).toList()
+        ..sort((a, b) {
+          final pa = Safe.asInt(a['status'], 0) == 1;
+          final pb = Safe.asInt(b['status'], 0) == 1;
+          if (pa != pb) return pa ? -1 : 1;
+          return Safe.str(b['apply_time']).compareTo(Safe.str(a['apply_time']));
+        });
+      final pending = exchanges
+          .where((e) => Safe.asInt(e['status'], 0) == 1)
+          .length;
       return ListView.builder(
-        itemCount: _rewardController.exchanges.length,
+        padding: EdgeInsets.only(top: 4, bottom: 24),
+        itemCount: exchanges.length + (pending == 0 ? 1 : 0),
         itemBuilder: (context, index) {
-          final exchange = Safe.mapOf(_rewardController.exchanges[index]);
+          if (index == exchanges.length) {
+            // 没有待处理时给一句明确的话，避免家长以为红点还在是没生效。
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 24, 20, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.check_circle_rounded, size: 18, color: Colors.green.shade400),
+                  SizedBox(width: 6),
+                  Text('没有待处理的兑换申请',
+                      style: TextStyle(fontSize: 13, color: Colors.grey[500])),
+                ],
+              ),
+            );
+          }
+          final exchange = exchanges[index];
           final status = Safe.asInt(exchange['status'], 0);
           final remark = Safe.str(exchange['remark']);
+          final childName = Safe.str(exchange['child_name'], '宝贝');
           return Card(
             margin: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Padding(
@@ -180,38 +232,57 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
                 children: [
                   Row(
                     children: [
+                      _childAvatar(exchange, childName),
+                      SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          Safe.str(exchange['reward_name'], '奖励'),
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              childName,
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              '申请兑换 · ${DateUtil.formatDateTime(exchange['apply_time'])}',
+                              style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        '-${Safe.asDouble(exchange['required_score'])}积分',
-                        style: TextStyle(fontSize: 16, color: Colors.orange),
-                      ),
+                      _statusChip(status),
                     ],
                   ),
-                  SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text(
-                        '状态: ${_getStatusName(status)}',
-                        style: TextStyle(fontSize: 14, color: _getStatusColor(status)),
-                      ),
-                      SizedBox(width: 16),
-                      Text(
-                        DateUtil.formatDateTime(exchange['apply_time']),
-                        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-                      ),
-                    ],
+                  SizedBox(height: 12),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Color(0xFFF4F7FC),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.card_giftcard_rounded, size: 18, color: Color(0xFF3B9EFF)),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            Safe.str(exchange['reward_name'], '奖励'),
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        Text(
+                          '-${Safe.asDouble(exchange['required_score'])}积分',
+                          style: TextStyle(fontSize: 14, color: Colors.orange),
+                        ),
+                      ],
+                    ),
                   ),
                   if (remark.isNotEmpty) ...[
-                    SizedBox(height: 8),
-                    Text('备注: $remark', style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+                    SizedBox(height: 10),
+                    Text('备注: $remark', style: TextStyle(fontSize: 13, color: Colors.grey[600])),
                   ],
                   if (status == 1) ...[
-                    SizedBox(height: 16),
+                    SizedBox(height: 14),
                     Row(
                       children: [
                         Expanded(
@@ -239,6 +310,45 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
         },
       );
     });
+  }
+
+  Widget _childAvatar(Map<String, dynamic> exchange, String name) {
+    final url = Safe.str(exchange['child_avatar']);
+    final initial = name.isEmpty ? '宝' : name.substring(0, 1);
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppTokens.primary.withOpacity(0.12),
+        image: url.isEmpty
+            ? null
+            : DecorationImage(image: NetworkImage(url), fit: BoxFit.cover),
+      ),
+      child: url.isEmpty
+          ? Text(initial,
+              style: TextStyle(
+                  color: AppTokens.primary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700))
+          : null,
+    );
+  }
+
+  Widget _statusChip(int status) {
+    final color = _getStatusColor(status);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        _getStatusName(status),
+        style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+      ),
+    );
   }
 
   Widget _buildScoreFlow() {
@@ -327,65 +437,83 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
     final descController = TextEditingController();
     final scoreController = TextEditingController();
 
-    Get.dialog(
-      AlertDialog(
-        title: Text('添加奖励'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameController, decoration: InputDecoration(labelText: '奖励名称')),
-            TextField(controller: descController, decoration: InputDecoration(labelText: '奖励描述'), maxLines: 2),
-            TextField(
-              controller: scoreController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: '所需积分'),
-            ),
-          ],
+    showAppFormSheet(
+      context: context,
+      title: '添加奖励',
+      subtitle: '孩子可以用星星积分来兑换',
+      icon: Icons.card_giftcard_rounded,
+      submitText: '添加奖励',
+      children: [
+        AppTextField(
+          controller: nameController,
+          label: '奖励名称',
+          hint: '例如：周末去公园',
+          prefixIcon: Icons.redeem_rounded,
+          required: true,
+          maxLength: 30,
+          textInputAction: TextInputAction.next,
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('取消')),
-          TextButton(
-            onPressed: () async {
-              final name = nameController.text.trim();
-              final score = int.tryParse(scoreController.text.trim()) ?? 0;
-              if (name.isEmpty || score <= 0) {
-                Get.snackbar('提示', '请填写完整信息', snackPosition: SnackPosition.BOTTOM);
-                return;
-              }
-              final success = await _rewardController.createReward({
-                'reward_name': name,
-                'description': descController.text.trim(),
-                'required_score': score,
-              });
-              if (success) {
-                Get.back();
-                Get.snackbar('成功', '添加成功', snackPosition: SnackPosition.BOTTOM);
-              } else {
-                Get.snackbar('错误', '添加失败', snackPosition: SnackPosition.BOTTOM);
-              }
-            },
-            child: Text('确定'),
-          ),
-        ],
-      ),
+        AppTextField(
+          controller: descController,
+          label: '奖励描述',
+          hint: '简单说明一下这个奖励',
+          maxLines: 3,
+          maxLength: 100,
+        ),
+        AppTextField(
+          controller: scoreController,
+          label: '所需积分',
+          hint: '例如：20',
+          prefixIcon: Icons.star_outline_rounded,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: 4,
+          required: true,
+          textInputAction: TextInputAction.done,
+          helperText: '孩子需要攒够这么多星星才能兑换',
+        ),
+      ],
+      onSubmit: () async {
+        final name = nameController.text.trim();
+        final score = int.tryParse(scoreController.text.trim()) ?? 0;
+        if (name.isEmpty) {
+          Get.snackbar('请填写名称', '奖励名称不能为空',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        if (score <= 0) {
+          Get.snackbar('积分不正确', '所需积分需要大于 0',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final success = await _rewardController.createReward({
+          'reward_name': name,
+          'description': descController.text.trim(),
+          'required_score': score,
+        });
+        Get.snackbar(
+          success ? '成功' : '失败',
+          success ? '奖励「$name」已添加' : '添加失败，请重试',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return success;
+      },
     );
   }
 
   Future<void> _deleteReward(int id) async {
     if (id < 0) return;
-    final confirm = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text('确认删除'),
-        content: Text('确定要删除这个奖励吗？'),
-        actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: Text('取消')),
-          TextButton(onPressed: () => Get.back(result: true), child: Text('确定')),
-        ],
-      ),
+    final confirm = await showAppConfirm(
+      context: context,
+      title: '删除这个奖励？',
+      message: '删除后孩子就不能再兑换它了，已提交的申请不受影响。',
+      confirmText: '删除',
+      danger: true,
     );
     if (confirm == true) {
       final success = await _rewardController.deleteReward(id);
-      Get.snackbar(success ? '成功' : '错误', success ? '删除成功' : '删除失败', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(success ? '成功' : '错误', success ? '删除成功' : '删除失败',
+          snackPosition: SnackPosition.BOTTOM);
     }
   }
 
@@ -398,32 +526,33 @@ class _RewardViewState extends State<RewardView> with SingleTickerProviderStateM
   void _rejectExchange(int exchangeId) {
     if (exchangeId < 0) return;
     final remarkController = TextEditingController();
-    Get.dialog(
-      AlertDialog(
-        title: Text('驳回兑换'),
-        content: TextField(
+    showAppFormSheet(
+      context: context,
+      title: '驳回兑换申请',
+      subtitle: '告诉孩子为什么这次不能兑换',
+      icon: Icons.info_outline_rounded,
+      accent: AppTokens.danger,
+      submitText: '确认驳回',
+      children: [
+        AppTextField(
           controller: remarkController,
-          decoration: InputDecoration(labelText: '驳回原因（可选）'),
-          maxLines: 2,
+          label: '驳回原因',
+          hint: '例如：这周星星还不够，下周再来试试',
+          maxLines: 3,
+          maxLength: 100,
+          helperText: '不填写也可以直接驳回',
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('取消')),
-          TextButton(
-            onPressed: () async {
-              final success = await _rewardController.approveExchange(
-                exchangeId, 3, remarkController.text.trim(),
-              );
-              if (success) {
-                Get.back();
-                Get.snackbar('成功', '已驳回', snackPosition: SnackPosition.BOTTOM);
-              } else {
-                Get.snackbar('错误', '操作失败', snackPosition: SnackPosition.BOTTOM);
-              }
-            },
-            child: Text('确定'),
-          ),
-        ],
-      ),
+      ],
+      onSubmit: () async {
+        final success = await _rewardController.approveExchange(
+          exchangeId,
+          3,
+          remarkController.text.trim(),
+        );
+        Get.snackbar(success ? '成功' : '错误', success ? '已驳回' : '操作失败',
+            snackPosition: SnackPosition.BOTTOM);
+        return success;
+      },
     );
   }
 }

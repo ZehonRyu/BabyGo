@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/config/app_version.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class ProfileView extends StatefulWidget {
   @override
@@ -24,13 +26,14 @@ class _ProfileViewState extends State<ProfileView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('个人中心'),
-        backgroundColor: Color(0xFF667eea),
+        backgroundColor: AppTokens.primary,
       ),
       body: Column(
         children: [
           Container(
-            color: Color(0xFF667eea),
+            color: AppTokens.primary,
             padding: EdgeInsets.all(32),
             width: double.infinity,
             child: Column(
@@ -66,35 +69,35 @@ class _ProfileViewState extends State<ProfileView> {
             child: ListView(
               children: [
                 ListTile(
-                  leading: Icon(Icons.child_care, color: Color(0xFF667eea)),
+                  leading: Icon(Icons.child_care, color: AppTokens.primary),
                   title: Text('儿童档案'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => Get.toNamed('/child/list'),
                 ),
                 Divider(height: 1),
                 ListTile(
-                  leading: Icon(Icons.visibility, color: Color(0xFF667eea)),
+                  leading: Icon(Icons.visibility, color: AppTokens.primary),
                   title: Text('今日督导'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => Get.toNamed('/family/supervise'),
                 ),
                 Divider(height: 1),
                 ListTile(
-                  leading: Icon(Icons.bar_chart, color: Color(0xFF667eea)),
+                  leading: Icon(Icons.bar_chart, color: AppTokens.primary),
                   title: Text('成长统计'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => Get.toNamed('/stats'),
                 ),
                 Divider(height: 1),
                 ListTile(
-                  leading: Icon(Icons.settings, color: Color(0xFF667eea)),
+                  leading: Icon(Icons.settings, color: AppTokens.primary),
                   title: Text('设置与更新'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => Get.toNamed('/settings'),
                 ),
                 Divider(height: 1),
                 ListTile(
-                  leading: Icon(Icons.info, color: Color(0xFF667eea)),
+                  leading: Icon(Icons.info, color: AppTokens.primary),
                   title: Text('关于我们'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: _showAboutDialog,

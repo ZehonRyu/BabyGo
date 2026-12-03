@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/utils/safe.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class HabitSettingView extends StatefulWidget {
   final Map<String, dynamic> child;
@@ -103,8 +106,9 @@ class _HabitSettingViewState extends State<HabitSettingView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(fallback: '/child/list'),
         title: Text('${widget.child['name']} · 习惯设置'),
-        backgroundColor: Color(0xFF667eea),
+        backgroundColor: AppTokens.primary,
         actions: [
           TextButton(
             onPressed: _saving ? null : _save,
@@ -118,14 +122,13 @@ class _HabitSettingViewState extends State<HabitSettingView> {
               padding: EdgeInsets.all(16),
               children: [
                 _sectionTitle('给孩子的鼓励语', '打卡首页会显示，让孩子感到被关注'),
-                TextField(
+                AppTextField(
                   controller: _encourageCtrl,
+                  label: '给孩子的鼓励语',
+                  hint: '例如：作业做完记得告诉妈妈哦～',
                   maxLength: 200,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    hintText: '例如：作业做完记得告诉妈妈哦～',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
+                  maxLines: 3,
+                  helperText: '打卡首页会显示这句话',
                 ),
                 SizedBox(height: 16),
                 _sectionTitle('每日打卡目标', '完成目标后儿童端会庆祝'),
@@ -151,7 +154,7 @@ class _HabitSettingViewState extends State<HabitSettingView> {
                   return SwitchListTile(
                     title: Text(t['label']!),
                     value: on,
-                    activeColor: Color(0xFF667eea),
+                    activeColor: AppTokens.primary,
                     onChanged: (v) {
                       setState(() {
                         if (v) {
@@ -191,21 +194,21 @@ class _HabitSettingViewState extends State<HabitSettingView> {
                   title: Text('允许孩子填写备注'),
                   subtitle: Text('关闭后打卡更简单，适合低龄儿童'),
                   value: _allowNote,
-                  activeColor: Color(0xFF667eea),
+                  activeColor: AppTokens.primary,
                   onChanged: (v) => setState(() => _allowNote = v),
                 ),
                 SwitchListTile(
                   title: Text('打卡需家长审核'),
                   subtitle: Text('开启后孩子打卡先进入待审，通过后才发星'),
                   value: _requireReview,
-                  activeColor: Color(0xFF667eea),
+                  activeColor: AppTokens.primary,
                   onChanged: (v) => setState(() => _requireReview = v),
                 ),
                 SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: _saving ? null : _save,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Color(0xFF667eea),
+                    backgroundColor: AppTokens.primary,
                     minimumSize: Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),

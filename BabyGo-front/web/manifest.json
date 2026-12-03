@@ -1,11 +1,11 @@
 {
-    "name": "babygo_front",
-    "short_name": "babygo_front",
+    "name": "小成长星",
+    "short_name": "小成长星",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFF9E7",
+    "theme_color": "#5B6CFF",
+    "description": "亲子成长打卡、专注与奖励兑换",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

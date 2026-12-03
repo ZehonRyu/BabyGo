@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/utils/safe.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class StatsView extends StatefulWidget {
   @override
@@ -60,8 +62,9 @@ class _StatsViewState extends State<StatsView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('成长统计'),
-        backgroundColor: Color(0xFF667eea),
+        backgroundColor: AppTokens.primary,
         actions: [
           IconButton(icon: Icon(Icons.refresh), onPressed: _load),
         ],
@@ -119,7 +122,7 @@ class _StatsViewState extends State<StatsView> {
                                       barRods: [
                                         BarChartRodData(
                                           toY: _values[i].toDouble(),
-                                          color: Color(0xFF667eea),
+                                          color: AppTokens.primary,
                                           width: 18,
                                           borderRadius: BorderRadius.circular(6),
                                         ),

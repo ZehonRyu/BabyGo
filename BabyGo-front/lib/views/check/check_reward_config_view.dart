@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/task_controller.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:flutter/services.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class CheckRewardConfigView extends StatefulWidget {
   @override
@@ -11,7 +16,7 @@ class _CheckRewardConfigViewState extends State<CheckRewardConfigView> {
   final TaskController _taskController = Get.find();
 
   static const _typeMeta = {
-    'homework': {'label': '作业专注', 'icon': Icons.book, 'color': Color(0xFF667eea)},
+    'homework': {'label': '作业专注', 'icon': Icons.book, 'color': AppTokens.primary},
     'snack': {'label': '零食记录', 'icon': Icons.fastfood, 'color': Color(0xFFf5576c)},
     'mood': {'label': '情绪日记', 'icon': Icons.sentiment_satisfied, 'color': Color(0xFF4facfe)},
     'companion': {'label': '亲子陪伴', 'icon': Icons.family_restroom, 'color': Color(0xFF43e97b)},
@@ -27,8 +32,9 @@ class _CheckRewardConfigViewState extends State<CheckRewardConfigView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('打卡奖励配置'),
-        backgroundColor: Color(0xFF667eea),
+        backgroundColor: AppTokens.primary,
       ),
       body: Obx(() {
         final configs = _taskController.checkRewardConfigs;
@@ -79,7 +85,7 @@ class _CheckRewardConfigViewState extends State<CheckRewardConfigView> {
                       ),
                     ),
                     IconButton(
-                      icon: Icon(Icons.edit, color: Color(0xFF667eea)),
+                      icon: Icon(Icons.edit, color: AppTokens.primary),
                       onPressed: () => _editScore(config),
                     ),
                   ],
@@ -96,45 +102,54 @@ class _CheckRewardConfigViewState extends State<CheckRewardConfigView> {
     final controller = TextEditingController(
       text: '${config['reward_score'] ?? 0}',
     );
-    Get.dialog(
-      AlertDialog(
-        title: Text('修改奖励星星'),
-        content: TextField(
+    const typeNames = {
+      'homework': '作业专注',
+      'snack': '零食记录',
+      'mood': '情绪日记',
+      'companion': '亲子陪伴',
+    };
+    final rawType = '${config['check_type'] ?? config['type'] ?? ''}';
+    final typeLabel = typeNames[rawType] ?? '打卡';
+    showAppFormSheet(
+      context: context,
+      title: '修改奖励星星',
+      subtitle: '「$typeLabel」完成后获得的星星数',
+      icon: Icons.star_rounded,
+      submitText: '保存',
+      children: [
+        AppTextField(
           controller: controller,
-          keyboardType: TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: '星星数量',
-            border: OutlineInputBorder(),
-          ),
+          label: '星星数量',
+          hint: '例如：5',
+          prefixIcon: Icons.star_outline_rounded,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+          ],
+          textInputAction: TextInputAction.done,
+          helperText: '可以填小数，例如 2.5 星',
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('取消')),
-          TextButton(
-            onPressed: () async {
-              final value = double.tryParse(controller.text.trim());
-              if (value == null || value < 0) {
-                Get.snackbar('提示', '请输入有效的非负数字', snackPosition: SnackPosition.BOTTOM);
-                return;
-              }
-              Get.back();
-              final id = (config['id'] is num)
-                  ? (config['id'] as num).toInt()
-                  : int.tryParse('${config['id']}') ?? -1;
-              if (id < 0) {
-                Get.snackbar('错误', '配置无效', snackPosition: SnackPosition.BOTTOM);
-                return;
-              }
-              final ok = await _taskController.updateCheckRewardConfig(id, value);
-              if (ok) {
-                Get.snackbar('成功', '奖励配置已更新', snackPosition: SnackPosition.BOTTOM);
-              } else {
-                Get.snackbar('错误', '更新失败', snackPosition: SnackPosition.BOTTOM);
-              }
-            },
-            child: Text('保存'),
-          ),
-        ],
-      ),
+      ],
+      onSubmit: () async {
+        final value = double.tryParse(controller.text.trim());
+        if (value == null || value < 0) {
+          Get.snackbar('输入不正确', '请输入有效的非负数字',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final id = (config['id'] is num)
+            ? (config['id'] as num).toInt()
+            : int.tryParse('${config['id']}') ?? -1;
+        if (id < 0) {
+          Get.snackbar('配置无效', '找不到这条打卡配置',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final ok = await _taskController.updateCheckRewardConfig(id, value);
+        Get.snackbar(ok ? '成功' : '错误', ok ? '奖励配置已更新' : '更新失败',
+            snackPosition: SnackPosition.BOTTOM);
+        return ok;
+      },
     );
   }
 }

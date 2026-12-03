@@ -18,7 +18,10 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="小成长星 · 亲子成长打卡">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -29,8 +32,25 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>babygo_front</title>
+  <title>小成长星</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* Flutter Web 在多行输入时，会在画布上方叠一个隐藏输入元素，
+       浏览器默认会给它描边，看起来像「框里又套了一个小框」。这里统一去掉。 */
+    input, textarea, [contenteditable] {
+      outline: none !important;
+      border: none !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      overscroll-behavior: none;
+      background: #F7F8FC;
+    }
+  </style>
 </head>
 <body>
   <!--
@@ -41,6 +61,17 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- 本地开发禁用 Flutter 的 service worker，避免热更新后仍显示旧界面。 -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (registrations) {
+        registrations.forEach(function (registration) { registration.unregister(); });
+      });
+      navigator.serviceWorker.register = function () {
+        return Promise.reject(new Error('Service worker disabled for local preview'));
+      };
+    }
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/reward_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/kid_decor.dart';
 
 class KidRewardView extends StatefulWidget {
   @override
@@ -24,18 +26,15 @@ class _KidRewardViewState extends State<KidRewardView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Color(0xFFfef9e7),
-      appBar: AppBar(
-        title: Text('兑换奖励'),
-        backgroundColor: Color(0xFF4facfe),
-      ),
+    return KidPageScaffold(
+      title: '兑换奖励',
+      color: AppTokens.kidBlue,
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             _buildScoreHeader(),
-            SizedBox(height: 30),
+            const SizedBox(height: 20),
             _buildRewardList(),
           ],
         ),
@@ -55,15 +54,17 @@ class _KidRewardViewState extends State<KidRewardView> {
               width: 55,
               height: 55,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFFf5a623), Color(0xFFf7b74e)],
+                gradient: const LinearGradient(
+                  colors: [AppTokens.kidPrimary, AppTokens.kidSkyTop],
                 ),
                 borderRadius: BorderRadius.circular(27),
                 boxShadow: [
-                  BoxShadow(color: Color(0xFFf5a623).withOpacity(0.3), blurRadius: 15),
+                  BoxShadow(
+                      color: AppTokens.kidPrimary.withOpacity(0.3),
+                      blurRadius: 15),
                 ],
               ),
-              child: Center(
+              child: const Center(
                 child: Icon(Icons.star, size: 30, color: Colors.white),
               ),
             ),
@@ -72,14 +73,22 @@ class _KidRewardViewState extends State<KidRewardView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('我的星星', style: TextStyle(fontSize: 16, color: Colors.grey[600])),
+                  Text('我的星星',
+                      style: TextStyle(fontSize: 16, color: Colors.grey[600])),
                   Obx(() {
-                    final child = _childController.selectedChild.value.isNotEmpty
-                        ? _childController.selectedChild.value
-                        : (_childController.children.isNotEmpty ? _childController.children[0] : {'available_score': 0});
+                    final child =
+                        _childController.selectedChild.value.isNotEmpty
+                            ? _childController.selectedChild.value
+                            : (_childController.children.isNotEmpty
+                                ? _childController.children[0]
+                                : {'available_score': 0});
                     return Text(
                       '${child['available_score']}',
-                      style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: Color(0xFFf5a623)),
+                      style: const TextStyle(
+                        fontSize: 40,
+                        fontWeight: FontWeight.bold,
+                        color: AppTokens.kidPrimary,
+                      ),
                     );
                   }),
                 ],
@@ -113,7 +122,7 @@ class _KidRewardViewState extends State<KidRewardView> {
         physics: NeverScrollableScrollPhysics(),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          childAspectRatio: 0.9,
+          mainAxisExtent: 256,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
@@ -129,8 +138,11 @@ class _KidRewardViewState extends State<KidRewardView> {
   Widget _rewardCard(Map<String, dynamic> reward) {
     final child = _childController.selectedChild.value.isNotEmpty
         ? _childController.selectedChild.value
-        : (_childController.children.isNotEmpty ? _childController.children[0] : {'available_score': 0});
-    final canExchange = (child['available_score'] ?? 0) >= reward['required_score'];
+        : (_childController.children.isNotEmpty
+            ? _childController.children[0]
+            : {'available_score': 0});
+    final canExchange =
+        (child['available_score'] ?? 0) >= reward['required_score'];
 
     return Card(
       elevation: 4,
@@ -146,7 +158,8 @@ class _KidRewardViewState extends State<KidRewardView> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Center(
-                child: Icon(Icons.card_giftcard, size: 28, color: Color(0xFF4facfe)),
+                child: Icon(Icons.card_giftcard,
+                    size: 28, color: Color(0xFF4facfe)),
               ),
             ),
             SizedBox(height: 12),
@@ -169,8 +182,10 @@ class _KidRewardViewState extends State<KidRewardView> {
               child: ElevatedButton(
                 onPressed: canExchange ? () => _exchangeReward(reward) : null,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: canExchange ? Color(0xFF4facfe) : Colors.grey[300],
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  backgroundColor:
+                      canExchange ? Color(0xFF4facfe) : Colors.grey[300],
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
                   padding: EdgeInsets.symmetric(vertical: 10),
                 ),
                 child: Row(
@@ -186,8 +201,7 @@ class _KidRewardViewState extends State<KidRewardView> {
                 ),
               ),
             ),
-            if (!canExchange)
-              SizedBox(height: 8),
+            if (!canExchange) SizedBox(height: 8),
             if (!canExchange)
               Text(
                 '星星不够哦，继续努力！',
@@ -202,7 +216,9 @@ class _KidRewardViewState extends State<KidRewardView> {
   void _exchangeReward(Map<String, dynamic> reward) {
     final child = _childController.selectedChild.value.isNotEmpty
         ? _childController.selectedChild.value
-        : (_childController.children.isNotEmpty ? _childController.children[0] : null);
+        : (_childController.children.isNotEmpty
+            ? _childController.children[0]
+            : null);
 
     if (child == null) {
       Get.snackbar('提示', '请先添加儿童', snackPosition: SnackPosition.BOTTOM);
@@ -233,10 +249,12 @@ class _KidRewardViewState extends State<KidRewardView> {
           ),
           TextButton(
             onPressed: () async {
-              final success = await _rewardController.createExchange(child['id'], reward['id']);
+              final success = await _rewardController.createExchange(
+                  child['id'], reward['id']);
               if (success) {
                 Get.back();
-                Get.snackbar('成功', '兑换申请已提交，等待审批', snackPosition: SnackPosition.BOTTOM);
+                Get.snackbar('成功', '兑换申请已提交，等待审批',
+                    snackPosition: SnackPosition.BOTTOM);
               } else {
                 Get.snackbar('错误', '兑换失败', snackPosition: SnackPosition.BOTTOM);
               }

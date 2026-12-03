@@ -6,6 +6,7 @@ import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/services/update_service.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 
 class SettingsView extends StatefulWidget {
   @override
@@ -49,7 +50,10 @@ class _SettingsViewState extends State<SettingsView> {
     final hasUpdate = remote != null && remote['has_update'] == true;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: AppBar(
+        leading: const AppBackButton(),
+        title: const Text('设置'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

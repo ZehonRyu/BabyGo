@@ -1,116 +1,134 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
-import 'package:babygo_front/utils/storage_util.dart';
+import 'package:babygo_front/routes/app_nav.dart';
+import 'package:babygo_front/routes/app_routes.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/kid_decor.dart';
 
 class ChildSelectView extends StatelessWidget {
   final ChildController _childController = Get.find();
-  final StorageUtil _storage = StorageUtil();
+
+  ChildSelectView({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Color(0xFFf5a623),
-      appBar: AppBar(
-        backgroundColor: Color(0xFFf5a623),
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Get.back(),
-        ),
-        title: Text(
-          '选择宝宝',
-          style: TextStyle(color: Colors.white),
-        ),
-      ),
-      body: Obx(() {
-        if (_childController.children.isEmpty) {
-          return Center(
-            child: Text(
-              '暂无儿童档案',
-              style: TextStyle(color: Colors.white70, fontSize: 16),
-            ),
-          );
-        }
-
-        return GridView.builder(
-          padding: EdgeInsets.all(24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-          ),
-          itemCount: _childController.children.length,
-          itemBuilder: (context, index) {
-            final child = _childController.children[index];
-            return GestureDetector(
-              onTap: () => _selectChild(child),
-              child: Card(
-                elevation: 8,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 60,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          color: Color(0xFFffe082),
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.child_care,
-                            size: 32,
-                            color: Color(0xFFf5a623),
-                          ),
-                        ),
-                      ),
-                      SizedBox(height: 12),
-                      Text(
-                        child['name'] ?? '',
+      body: KidBackdrop(
+        colors: const [AppTokens.kidSkyTop, AppTokens.kidSkyBottom],
+        kidMode: true,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () =>
+                          AppNav.back(fallback: AppRoutes.ROLE_SELECT),
+                      tooltip: '返回',
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white),
+                    ),
+                    const Expanded(
+                      child: Text(
+                        '今天我是谁？',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
                         ),
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        '${child['age'] ?? 0}岁',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[500],
-                        ),
-                      ),
-                      SizedBox(height: 8),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Color(0xFFfff3e0),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${child['available_score'] ?? 0} 星星',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFf5a623),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 42),
+                  ],
                 ),
               ),
-            );
-          },
-        );
-      }),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+                child: Text(
+                  '点一下你的头像，出发去收集星星吧！',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: Colors.white),
+                ),
+              ),
+              Expanded(
+                child: Obx(() {
+                  if (_childController.children.isEmpty) {
+                    return const Center(
+                      child: Text('暂无儿童档案，请先让爸爸妈妈添加',
+                          style: TextStyle(color: Colors.white)),
+                    );
+                  }
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 16,
+                      mainAxisSpacing: 16,
+                      mainAxisExtent: 218,
+                    ),
+                    itemCount: _childController.children.length,
+                    itemBuilder: (context, index) {
+                      final child = _childController.children[index];
+                      final score = child['available_score'] ?? 0;
+                      return PressableCard(
+                        onTap: () => _selectChild(child),
+                        colors: const [Colors.white, Color(0xFFFFF8EC)],
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 68,
+                              height: 68,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFffe082),
+                                borderRadius: BorderRadius.circular(34),
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.child_care,
+                                  size: 32,
+                                  color: Color(0xFFf5a623),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '${child['name'] ?? ''}',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: AppTokens.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${child['age'] ?? 0} 岁',
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppTokens.textSecondary),
+                            ),
+                            const SizedBox(height: 10),
+                            KidChip(
+                              text: '$score 颗星星',
+                              color: AppTokens.kidPrimary,
+                              icon: Icons.star_rounded,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

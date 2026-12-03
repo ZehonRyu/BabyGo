@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/tomato_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
@@ -6,6 +7,8 @@ import 'package:babygo_front/controllers/task_controller.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/widgets/child_dropdown.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
 
 class TomatoView extends StatefulWidget {
   @override
@@ -39,6 +42,7 @@ class _TomatoViewState extends State<TomatoView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('番茄专注'),
         backgroundColor: Color(0xFFf5576c),
       ),
@@ -57,7 +61,7 @@ class _TomatoViewState extends State<TomatoView> {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+          colors: [AppTokens.primary, AppTokens.primaryDark],
         ),
       ),
       child: Column(
@@ -84,7 +88,18 @@ class _TomatoViewState extends State<TomatoView> {
           Text('保持专注，不要分心哦！', style: TextStyle(fontSize: 18, color: Colors.white)),
           SizedBox(height: 60),
           ElevatedButton(
-            onPressed: () => _tomatoController.stopTomato(4),
+            onPressed: () async {
+              final ok = await showAppConfirm(
+                context: context,
+                title: '要放弃这次专注吗？',
+                message: '放弃后本次专注不计入奖励，需要重新开始计时。',
+                confirmText: '放弃专注',
+                danger: true,
+              );
+              if (ok == true) {
+                await _tomatoController.stopTomato(4);
+              }
+            },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               padding: EdgeInsets.symmetric(horizontal: 40, vertical: 15),

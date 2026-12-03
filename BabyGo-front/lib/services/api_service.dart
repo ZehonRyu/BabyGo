@@ -368,6 +368,70 @@ class ApiService extends GetxService {
     return _asMap(response.data);
   }
 
+  /// 语音助手：一句话 -> 结构化意图（后端调用大模型，前端不持有 key）
+  Future<Map<String, dynamic>> assistantParse(
+    String text, {
+    int? childId,
+    String role = 'parent',
+  }) async {
+    final response = await _dio.post(
+      '/assistant/parse',
+      data: {
+        'text': text,
+        if (childId != null) 'child_id': childId,
+        'role': role,
+      },
+      options: Options(
+        receiveTimeout: const Duration(seconds: 35),
+        sendTimeout: const Duration(seconds: 10),
+      ),
+    );
+    return _asMap(response.data);
+  }
+
+  Future<List<dynamic>> assistantSuggestions({
+    int? childId,
+    String role = 'parent',
+  }) async {
+    final data = await assistantSuggestionsRaw(childId: childId, role: role);
+    final items = data['items'];
+    return items is List ? items : [];
+  }
+
+  /// 建议列表 + 记忆提示（上次说过什么）。
+  Future<Map<String, dynamic>> assistantSuggestionsRaw({
+    int? childId,
+    String role = 'parent',
+  }) async {
+    final response = await _dio.get('/assistant/suggestions', queryParameters: {
+      if (childId != null) 'child_id': childId,
+      'role': role,
+    });
+    return _asMap(response.data);
+  }
+
+  /// 执行完回写一句，供「再来一次」复用。
+  Future<void> assistantRemember(String summary) async {
+    try {
+      await _dio.post('/assistant/remember', data: {
+        'summary': summary,
+        'applied': true,
+      });
+    } catch (_) {
+      // 记忆失败不影响主流程
+    }
+  }
+
+  /// 纠正说法：让「阅读」以后就等于「练钢琴」。
+  Future<void> assistantLearn(String phrase, String target) async {
+    try {
+      await _dio.post('/assistant/learn', data: {
+        'phrase': phrase,
+        'target': target,
+      });
+    } catch (_) {}
+  }
+
   Map<String, dynamic> _asMap(dynamic data) {
     if (data is Map<String, dynamic>) return data;
     if (data is Map) return Map<String, dynamic>.from(data);

@@ -15,6 +15,7 @@ import 'package:babygo_front/views/check/check_reward_config_view.dart';
 import 'package:babygo_front/views/stats/stats_view.dart';
 import 'package:babygo_front/views/family/supervise_view.dart';
 import 'package:babygo_front/views/settings/settings_view.dart';
+import 'package:babygo_front/widgets/voice_assistant.dart';
 import 'package:babygo_front/child_kid/views/kid_home.dart';
 import 'package:babygo_front/child_kid/views/kid_check.dart';
 import 'package:babygo_front/child_kid/views/kid_tomato.dart';
@@ -38,6 +39,7 @@ class AppRoutes {
   static const String STATS = '/stats';
   static const String SUPERVISE = '/family/supervise';
   static const String SETTINGS = '/settings';
+  static const String ASSISTANT = '/assistant';
 
   static const String KID_HOME = '/kid/home';
   static const String KID_CHECK = '/kid/check';
@@ -61,6 +63,13 @@ class AppRoutes {
     GetPage(name: CHECK_REWARD_CONFIG, page: () => CheckRewardConfigView()),
     GetPage(name: STATS, page: () => StatsView()),
     GetPage(name: SUPERVISE, page: () => SuperviseView()),
+    GetPage(
+      name: ASSISTANT,
+      page: () => VoiceAssistantView(
+        kidMode: Get.parameters['kid'] == '1',
+        childId: int.tryParse(Get.parameters['child_id'] ?? ''),
+      ),
+    ),
     GetPage(name: SETTINGS, page: () => SettingsView()),
     GetPage(name: KID_HOME, page: () => KidHomeView()),
     GetPage(name: KID_CHECK, page: () => KidCheckView()),

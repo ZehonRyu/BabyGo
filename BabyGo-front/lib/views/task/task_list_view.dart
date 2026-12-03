@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/task_controller.dart';
 import 'package:babygo_front/utils/safe.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:flutter/services.dart';
 
 class TaskListView extends StatefulWidget {
   @override
@@ -22,17 +27,8 @@ class _TaskListViewState extends State<TaskListView> {
     return Scaffold(
       appBar: AppBar(
         title: Text('任务管理'),
-        backgroundColor: Color(0xFF667eea),
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back),
-          onPressed: () {
-            if (Get.previousRoute.isNotEmpty) {
-              Get.back();
-            } else {
-              Get.offAllNamed('/home');
-            }
-          },
-        ),
+        backgroundColor: AppTokens.primary,
+        leading: const AppBackButton(fallback: '/tomato'),
         actions: [
           IconButton(icon: Icon(Icons.add), onPressed: _showAddDialog),
         ],
@@ -123,15 +119,12 @@ class _TaskListViewState extends State<TaskListView> {
 
   Future<void> _deleteTask(int id) async {
     if (id < 0) return;
-    final confirm = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text('确认删除'),
-        content: Text('确定要删除这个任务吗？'),
-        actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: Text('取消')),
-          TextButton(onPressed: () => Get.back(result: true), child: Text('确定')),
-        ],
-      ),
+    final confirm = await showAppConfirm(
+      context: context,
+      title: '删除这个任务？',
+      message: '删除后孩子端将不再显示这个打卡任务，历史打卡记录会保留。',
+      confirmText: '删除',
+      danger: true,
     );
     if (confirm == true) {
       final success = await _taskController.deleteTask(id);
@@ -146,63 +139,129 @@ class _TaskListViewState extends State<TaskListView> {
     final scoreController = TextEditingController();
     String selectedFrequency = 'daily';
 
-    Get.dialog(
-      AlertDialog(
-        title: Text('添加任务'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameController, decoration: InputDecoration(labelText: '任务名称')),
-            TextField(
-                controller: descController, decoration: InputDecoration(labelText: '任务描述'), maxLines: 2),
-            TextField(
-              controller: scoreController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: '奖励积分'),
-            ),
-            SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              value: selectedFrequency,
-              decoration: InputDecoration(labelText: '频率'),
-              items: [
-                DropdownMenuItem(value: 'daily', child: Text('每天')),
-                DropdownMenuItem(value: 'weekday', child: Text('工作日')),
-                DropdownMenuItem(value: 'weekend', child: Text('周末')),
-              ],
-              onChanged: (value) {
-                if (value != null) selectedFrequency = value;
-              },
-            ),
-          ],
+    showAppFormSheet(
+      context: context,
+      title: '新建打卡任务',
+      subtitle: '孩子完成后会自动获得星星',
+      icon: Icons.checklist_rounded,
+      submitText: '创建任务',
+      children: [
+        AppTextField(
+          controller: nameController,
+          label: '任务名称',
+          hint: '例如：自己刷牙',
+          prefixIcon: Icons.task_alt_rounded,
+          required: true,
+          maxLength: 30,
+          textInputAction: TextInputAction.next,
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('取消')),
-          TextButton(
-            onPressed: () async {
-              final name = nameController.text.trim();
-              final score = int.tryParse(scoreController.text.trim()) ?? 0;
-              if (name.isEmpty) {
-                Get.snackbar('提示', '请输入任务名称', snackPosition: SnackPosition.BOTTOM);
-                return;
-              }
-              final success = await _taskController.createTask({
-                'task_name': name,
-                'description': descController.text.trim(),
-                'reward_score': score,
-                'cycle_type': selectedFrequency,
-                'task_type': 'check',
-              });
-              if (success) {
-                Get.back();
-                Get.snackbar('成功', '添加成功', snackPosition: SnackPosition.BOTTOM);
-              } else {
-                Get.snackbar('错误', '添加失败', snackPosition: SnackPosition.BOTTOM);
-              }
-            },
-            child: Text('确定'),
-          ),
-        ],
-      ),
+        AppTextField(
+          controller: descController,
+          label: '任务描述',
+          hint: '补充说明，帮孩子理解要做什么',
+          maxLines: 3,
+          maxLength: 100,
+        ),
+        AppTextField(
+          controller: scoreController,
+          label: '奖励积分',
+          hint: '例如：5',
+          prefixIcon: Icons.star_outline_rounded,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: 3,
+          textInputAction: TextInputAction.done,
+          helperText: '完成一次获得的星星数量',
+        ),
+        StatefulBuilder(
+          builder: (ctx, setLocal) {
+            const options = [
+              {'key': 'daily', 'label': '每天'},
+              {'key': 'weekday', 'label': '工作日'},
+              {'key': 'weekend', 'label': '周末'},
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '频率',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: options.map((o) {
+                    final selected = selectedFrequency == o['key'];
+                    final isLast = o == options.last;
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: isLast ? 0 : 10),
+                        child: GestureDetector(
+                          onTap: () {
+                            selectedFrequency = o['key']!;
+                            setLocal(() {});
+                          },
+                          child: AnimatedContainer(
+                            duration: AppTokens.durationFast,
+                            height: 50,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? AppTokens.primary.withOpacity(0.1)
+                                  : const Color(0xFFF7F8FC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: selected
+                                    ? AppTokens.primary
+                                    : const Color(0xFFE2E5EF),
+                                width: selected ? 1.8 : 1.2,
+                              ),
+                            ),
+                            child: Text(
+                              o['label']!,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? AppTokens.primary
+                                    : AppTokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+      onSubmit: () async {
+        final name = nameController.text.trim();
+        final score = int.tryParse(scoreController.text.trim()) ?? 0;
+        if (name.isEmpty) {
+          Get.snackbar('请填写名称', '任务名称不能为空',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final success = await _taskController.createTask({
+          'task_name': name,
+          'description': descController.text.trim(),
+          'reward_score': score,
+          'cycle_type': selectedFrequency,
+          'task_type': 'check',
+        });
+        Get.snackbar(success ? '成功' : '错误', success ? '任务已创建' : '添加失败',
+            snackPosition: SnackPosition.BOTTOM);
+        return success;
+      },
     );
   }
 }

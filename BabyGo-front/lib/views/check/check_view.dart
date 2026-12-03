@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/task_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/widgets/child_dropdown.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class CheckView extends StatefulWidget {
   @override
@@ -54,8 +56,9 @@ class _CheckViewState extends State<CheckView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('日常打卡'),
-        backgroundColor: Color(0xFF667eea),
+        backgroundColor: AppTokens.primary,
       ),
       body: SingleChildScrollView(
         padding: EdgeInsets.all(16),
@@ -97,10 +100,11 @@ class _CheckViewState extends State<CheckView> {
                     child: Padding(
                       padding: EdgeInsets.all(16),
                       child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(type['icon'] as IconData, size: 40, color: type['color'] as Color),
-                          SizedBox(height: 10),
-                          Text(type['label'] as String, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          Icon(type['icon'] as IconData, size: 32, color: type['color'] as Color),
+                          SizedBox(height: 8),
+                          Text(type['label'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                         ],
                       ),
                     ),
@@ -164,7 +168,7 @@ class _CheckViewState extends State<CheckView> {
   }
 
   final List<Map<String, dynamic>> _checkTypes = [
-    {'type': 'homework', 'label': '作业专注', 'icon': Icons.book, 'color': Color(0xFF667eea)},
+    {'type': 'homework', 'label': '作业专注', 'icon': Icons.book, 'color': AppTokens.primary},
     {'type': 'snack', 'label': '零食记录', 'icon': Icons.fastfood, 'color': Color(0xFFf5576c)},
     {'type': 'mood', 'label': '情绪打卡', 'icon': Icons.sentiment_satisfied, 'color': Color(0xFF4facfe)},
     {'type': 'companion', 'label': '亲子陪伴', 'icon': Icons.family_restroom, 'color': Color(0xFF43e97b)},
@@ -182,7 +186,7 @@ class _CheckViewState extends State<CheckView> {
 
   Color _getCheckColor(String type) {
     switch (type) {
-      case 'homework': return Color(0xFF667eea);
+      case 'homework': return AppTokens.primary;
       case 'snack': return Color(0xFFf5576c);
       case 'mood': return Color(0xFF4facfe);
       case 'companion': return Color(0xFF43e97b);

@@ -29,7 +29,6 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
-            // 体积主要靠剥离 libflutter 调试符号 + 仅 arm64；R8 可后续再开
             ndk {
                 debugSymbolLevel = "NONE"
             }
@@ -38,6 +37,7 @@ android {
 
     packaging {
         jniLibs {
+            // 用完整 NDK 的 llvm-strip 剥离调试符号
             keepDebugSymbols.clear()
         }
     }

@@ -130,6 +130,7 @@ class TomatoController extends GetxController {
     stopPoll();
     isRunning.value = false;
     isLocked.value = false;
+    remainingSeconds.value = 0;
     await DeviceLockService.stopFocusLock();
     final id = currentTomatoId;
     try {

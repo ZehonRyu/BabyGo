@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/kid_decor.dart';
 
 class KidPromiseView extends StatefulWidget {
   @override
@@ -25,7 +27,9 @@ class _KidPromiseViewState extends State<KidPromiseView> {
     try {
       final childId = _childController.selectedChild.value.isNotEmpty
           ? _childController.selectedChild.value['id']
-          : (_childController.children.isNotEmpty ? _childController.children[0]['id'] : null);
+          : (_childController.children.isNotEmpty
+              ? _childController.children[0]['id']
+              : null);
       promises.value = await _apiService.getPromises(childId);
     } catch (e) {
       print('Fetch promises error: $e');
@@ -46,12 +50,9 @@ class _KidPromiseViewState extends State<KidPromiseView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Color(0xFFfef9e7),
-      appBar: AppBar(
-        title: Text('亲子承诺书'),
-        backgroundColor: Color(0xFF43e97b),
-      ),
+    return KidPageScaffold(
+      title: '亲子承诺书',
+      color: AppTokens.kidGreen,
       body: SingleChildScrollView(
         padding: EdgeInsets.all(16),
         child: Column(
@@ -66,7 +67,8 @@ class _KidPromiseViewState extends State<KidPromiseView> {
                 return Center(
                   child: Column(
                     children: [
-                      Icon(Icons.description, size: 48, color: Colors.grey[300]),
+                      Icon(Icons.description,
+                          size: 48, color: Colors.grey[300]),
                       SizedBox(height: 16),
                       Text('还没有承诺书', style: TextStyle(color: Colors.grey[500])),
                       Text('和爸爸妈妈一起制定吧'),
@@ -91,35 +93,58 @@ class _KidPromiseViewState extends State<KidPromiseView> {
   }
 
   Widget _buildIntroCard() {
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      color: Color(0xFF43e97b).withOpacity(0.1),
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Icon(Icons.family_restroom, size: 36, color: Color(0xFF43e97b)),
-            SizedBox(height: 12),
-            Text(
-              '亲子承诺书',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF43e97b)),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFB9F0CE), width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x141B9A54),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: const BoxDecoration(
+              color: Color(0xFFE6F9EE),
+              shape: BoxShape.circle,
             ),
-            SizedBox(height: 8),
-            Text(
-              '这是我们和爸爸妈妈一起许下的承诺，要努力完成哦！',
-              style: TextStyle(fontSize: 14, color: Colors.grey[600]),
-              textAlign: TextAlign.center,
+            child: const Icon(Icons.family_restroom_rounded,
+                size: 32, color: Color(0xFF1B9A54)),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '亲子承诺书',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF14764A),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '这是我们和爸爸妈妈一起许下的承诺，要努力完成哦！',
+            style: TextStyle(
+                fontSize: 13.5, height: 1.5, color: Color(0xFF5A6B62)),
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }
 
   Widget _promiseCard(Map<String, dynamic> promise) {
     final accepted = promise['kid_accepted'] == true;
-    final reward = (promise['reward_rule'] ?? promise['reward'] ?? '').toString();
+    final reward =
+        (promise['reward_rule'] ?? promise['reward'] ?? '').toString();
     return Card(
       elevation: 3,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -137,7 +162,8 @@ class _KidPromiseViewState extends State<KidPromiseView> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Center(
-                    child: Icon(Icons.check_circle, size: 24, color: Color(0xFF43e97b)),
+                    child: Icon(Icons.check_circle,
+                        size: 24, color: Color(0xFF43e97b)),
                   ),
                 ),
                 SizedBox(width: 12),
@@ -180,7 +206,8 @@ class _KidPromiseViewState extends State<KidPromiseView> {
                     Icon(Icons.star, size: 16, color: Colors.amber),
                     SizedBox(width: 4),
                     Expanded(
-                      child: Text('完成奖励: $reward', style: TextStyle(fontSize: 14, color: Colors.green)),
+                      child: Text('完成奖励: $reward',
+                          style: TextStyle(fontSize: 14, color: Colors.green)),
                     ),
                   ],
                 ),
@@ -194,7 +221,8 @@ class _KidPromiseViewState extends State<KidPromiseView> {
                   onPressed: () => _acceptPromise(promise['id']),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Color(0xFF43e97b),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                   child: Text('我答应！'),
                 ),

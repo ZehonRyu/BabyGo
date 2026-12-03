@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 
 class SuperviseView extends StatefulWidget {
   @override
@@ -51,49 +55,110 @@ class _SuperviseViewState extends State<SuperviseView> {
   Future<void> _adjustScore(Map child) async {
     final deltaCtrl = TextEditingController(text: '1');
     final reasonCtrl = TextEditingController(text: '表现不错额外奖励');
-    final ok = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text('调整 ${Safe.name(child)} 的星星'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: deltaCtrl,
-              keyboardType: TextInputType.numberWithOptions(decimal: true, signed: true),
-              decoration: InputDecoration(
-                labelText: '调整值（正数加星，负数扣星）',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: InputDecoration(labelText: '原因', border: OutlineInputBorder()),
-            ),
-          ],
+
+    await showAppFormSheet(
+      context: context,
+      title: '调整星星',
+      subtitle: '为 ${Safe.name(child)} 加星或扣星，会同步通知到孩子端',
+      icon: Icons.stars_rounded,
+      submitText: '确认调整',
+      children: [
+        StatefulBuilder(
+          builder: (ctx, setLocal) {
+            const quick = [5, 1, -1, -5];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '快捷选择',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: quick.map((v) {
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                            right: v == quick.last ? 0 : 8),
+                        child: OutlinedButton(
+                          onPressed: () => setLocal(
+                              () => deltaCtrl.text = v.toString()),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            foregroundColor:
+                                v > 0 ? AppTokens.success : AppTokens.danger,
+                            side: BorderSide(
+                              color: (v > 0
+                                      ? AppTokens.success
+                                      : AppTokens.danger)
+                                  .withOpacity(0.35),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Text(
+                            v > 0 ? '+$v' : '$v',
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            );
+          },
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(result: false), child: Text('取消')),
-          TextButton(onPressed: () => Get.back(result: true), child: Text('确定')),
-        ],
-      ),
+        AppTextField(
+          controller: deltaCtrl,
+          label: '调整数值',
+          hint: '正数加星，负数扣星',
+          prefixIcon: Icons.exposure_rounded,
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true, signed: true),
+          textInputAction: TextInputAction.next,
+        ),
+        AppTextField(
+          controller: reasonCtrl,
+          label: '调整原因',
+          hint: '例如：今天主动帮妈妈做家务',
+          maxLines: 2,
+          maxLength: 60,
+          required: true,
+        ),
+      ],
+      onSubmit: () async {
+        final delta = double.tryParse(deltaCtrl.text.trim());
+        final reason = reasonCtrl.text.trim();
+        final childId = Safe.asInt(child['id'], -1);
+        if (childId < 0 || delta == null || delta == 0) {
+          Get.snackbar('数值不对', '请填写非 0 的调整值',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        if (reason.isEmpty) {
+          Get.snackbar('请填写原因', '调整星星需要写明原因',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        try {
+          await _api.adjustScore(childId, delta, reason);
+          Get.snackbar('成功', '星星已调整', snackPosition: SnackPosition.BOTTOM);
+          await _childController.fetchChildren();
+          await _load();
+          return true;
+        } catch (e) {
+          Get.snackbar('错误', '调整失败', snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+      },
     );
-    if (ok != true) return;
-    final delta = double.tryParse(deltaCtrl.text.trim());
-    final reason = reasonCtrl.text.trim();
-    final childId = Safe.asInt(child['id'], -1);
-    if (childId < 0 || delta == null || delta == 0 || reason.isEmpty) {
-      Get.snackbar('提示', '请填写有效调整值和原因', snackPosition: SnackPosition.BOTTOM);
-      return;
-    }
-    try {
-      await _api.adjustScore(childId, delta, reason);
-      Get.snackbar('成功', '星星已调整', snackPosition: SnackPosition.BOTTOM);
-      await _childController.fetchChildren();
-      await _load();
-    } catch (e) {
-      Get.snackbar('错误', '调整失败', snackPosition: SnackPosition.BOTTOM);
-    }
   }
 
   @override
@@ -103,6 +168,7 @@ class _SuperviseViewState extends State<SuperviseView> {
     );
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Text('今日督导'),
         backgroundColor: Color(0xFF667eea),
         actions: [IconButton(icon: Icon(Icons.refresh), onPressed: _load)],
