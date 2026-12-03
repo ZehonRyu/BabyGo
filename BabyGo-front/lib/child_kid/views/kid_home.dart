@@ -656,6 +656,7 @@ class _KidHomeViewState extends State<KidHomeView> {
       final ok = await ParentGate.challenge(
         title: fullLogout ? '确认退出登录' : '回到家长控制',
         message: fullLogout ? '请输入家长密码以退出账号' : '请输入家长密码以离开儿童模式',
+        exchangeToParent: !fullLogout,
       );
       if (!ok) {
         Get.snackbar('未通过', '需要正确的家长密码', snackPosition: SnackPosition.BOTTOM);
@@ -744,10 +745,10 @@ class _KidHomeViewState extends State<KidHomeView> {
                     ),
                   ),
                   ElevatedButton(
-                    onPressed: () => _tomatoController.stopTomato(4),
+                    onPressed: () => Get.toNamed('/kid/tomato'),
                     style:
-                        ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                    child: Text('放弃', style: TextStyle(color: Colors.white)),
+                        ElevatedButton.styleFrom(backgroundColor: AppTokens.kidPink),
+                    child: Text('继续专注', style: TextStyle(color: Colors.white)),
                   ),
                 ],
               ),

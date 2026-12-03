@@ -1,8 +1,9 @@
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer
-from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release, assistant
+from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release, assistant, upload
 from app.db.session import engine, Base, SessionLocal
 from app.core.config import settings
 from app.middleware.auth import JWTBearer
@@ -15,6 +16,7 @@ from app.models import promise as _promise_model
 from app.models import tomato as _tomato_model
 from app.models import check_config as _check_config_model
 from app.models import habit as _habit_model
+from app.models import assistant_memory as _assistant_memory_model
 from app.db.migrate import ensure_runtime_schema
 
 Base.metadata.create_all(bind=engine)
@@ -38,6 +40,8 @@ async def maintenance_gate(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
     if path in ("/", "/health", "/api/user/login", "/api/user/register", "/api/user/refresh", "/api/app/version"):
+        return await call_next(request)
+    if path.startswith("/uploads"):
         return await call_next(request)
     if path.startswith("/docs") or path.startswith("/openapi") or path.startswith("/redoc"):
         return await call_next(request)
@@ -75,6 +79,12 @@ app.include_router(habit.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(habit.admin_router, dependencies=[Depends(jwt_bearer)])
 app.include_router(family.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(assistant.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(upload.router, dependencies=[Depends(jwt_bearer)])
+
+# 本地打卡/头像预览目录（非生产对象存储）
+from app.api.upload import UPLOAD_DIR
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 @app.get("/")
 def read_root():

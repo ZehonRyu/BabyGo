@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user, get_current_admin_user
+from app.middleware.auth import get_current_parent_user, get_current_admin_user, require_parent_session
 from app.crud.child import get_child_by_id
 from app.crud import habit as habit_crud
 from app.schemas.habit import HabitSettingUpdate, SystemConfigUpdate
@@ -24,7 +24,7 @@ def get_child_habit(child_id: int, current_user=Depends(get_current_parent_user)
 def update_child_habit(
     child_id: int,
     data: HabitSettingUpdate,
-    current_user=Depends(get_current_parent_user),
+    current_user=Depends(require_parent_session),
     db: Session = Depends(get_db),
 ):
     child = get_child_by_id(db, child_id)

@@ -165,7 +165,47 @@ class ApiService extends GetxService {
   }
 
   Future<Map<String, dynamic>> updateUserInfo(Map<String, dynamic> data) async {
-    final response = await _dio.put('/user/me', queryParameters: data);
+    final response = await _dio.put('/user/me', data: data);
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> enterKidSession(int childId) async {
+    final response = await _dio.post('/user/enter-kid-session', data: {
+      'child_id': childId,
+    });
+    final data = _asMap(response.data);
+    saveAuthTokens(data);
+    return data;
+  }
+
+  Future<Map<String, dynamic>> exitKidSession(String password) async {
+    final response = await _dio.post('/user/exit-kid-session', data: {
+      'password': password,
+    });
+    final data = _asMap(response.data);
+    saveAuthTokens(data);
+    return data;
+  }
+
+  Future<void> deleteAccount(String password) async {
+    await _dio.post('/user/me/delete', data: {
+      'password': password,
+    });
+  }
+
+  Future<Map<String, dynamic>> uploadImage(String filePath) async {
+    final name = filePath.split('/').last;
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath, filename: name),
+    });
+    final response = await _dio.post(
+      '/upload/image',
+      data: form,
+      options: Options(
+        receiveTimeout: const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 45),
+      ),
+    );
     return _asMap(response.data);
   }
 

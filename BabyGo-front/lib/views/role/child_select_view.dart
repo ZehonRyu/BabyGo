@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/routes/app_nav.dart';
 import 'package:babygo_front/routes/app_routes.dart';
 import 'package:babygo_front/theme/app_theme.dart';
@@ -132,8 +133,20 @@ class ChildSelectView extends StatelessWidget {
     );
   }
 
-  void _selectChild(Map<String, dynamic> child) {
+  Future<void> _selectChild(Map<String, dynamic> child) async {
     _childController.selectChild(child);
+    final id = child['id'];
+    final childId = id is int ? id : int.tryParse('$id');
+    if (childId == null) {
+      Get.snackbar('提示', '儿童信息有误，请重试', snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    final ok = await Get.find<UserController>().enterKidSession(childId);
+    if (!ok) {
+      Get.snackbar('提示', '进入儿童模式失败，请检查网络后重试',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
     Get.offAllNamed('/kid/home');
   }
 }

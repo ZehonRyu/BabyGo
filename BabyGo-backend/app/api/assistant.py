@@ -14,7 +14,7 @@ import time
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -24,8 +24,14 @@ from app.crud.habit import count_today_by_type, get_or_create_habit, habit_to_di
 from app.crud.reward import get_reward_configs_by_parent
 from app.crud.task import get_check_reward_config, get_tasks_by_parent
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, get_request_child_id, get_request_role
 from app.services.assistant_memory import store as memory
+from app.services.assistant_policy import (
+    apply_aliases,
+    is_kid_role,
+    is_score_adjust_step,
+    refuse_kid_score_adjust,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
@@ -115,6 +121,19 @@ class AssistantExecuteHint(BaseModel):
     endpoint: str
     method: str = "POST"
 
+
+
+def _confirm_say(say: str, fallback: str) -> str:
+    """确认前的口头回应必须是询问语气，不能听起来已经做完了。"""
+    text = (say or "").strip()
+    if not text:
+        return fallback
+    completed = ("已经", "已记录", "加上了", "加星啦", "记好啦", "已经到账")
+    if any(token in text for token in completed):
+        return fallback
+    if "专注" in text and text.startswith("开始") and "吗" not in text:
+        return fallback
+    return text
 
 def _money(v: Any) -> float:
     try:
@@ -582,7 +601,7 @@ def _normalize(raw: dict, ctx: dict, text: str, db: Session, parent_id: int) -> 
     result = {
         "intent": intent,
         "confidence": round(confidence, 2),
-        "say": str(raw.get("say") or "").strip()[:40],
+        "say": str(raw.get("say") or "").strip()[:40],  # 稍后用 _confirm_say 校正
         "child": {
             "id": child.id,
             "name": child.name,
@@ -598,7 +617,7 @@ def _normalize(raw: dict, ctx: dict, text: str, db: Session, parent_id: int) -> 
 
     if intent == "unknown":
         result["say"] = result["say"] or "我还没听懂，换个说法试试？"
-        result["hint"] = "可以说「我作业写完啦」或者「给测试宝宝加 5 颗星」"
+        result["hint"] = f"可以说「我作业写完啦」或者「给{child.name}加 5 颗星」"
         return result
 
     if intent == "check_in":
@@ -659,7 +678,7 @@ def _normalize(raw: dict, ctx: dict, text: str, db: Session, parent_id: int) -> 
             result["intent"] = "unknown"
             result["title"] = INTENT_TITLE["unknown"]
             result["say"] = "要加几颗星呀？"
-            result["hint"] = "可以说「给测试宝宝加 5 颗星」"
+            result["hint"] = f"可以说「给{child.name}加 5 颗星」"
             return result
         if delta < 0 and delta + _money(child.available_score) < 0:
             result["hint"] = "可用星星不够扣哦"
@@ -674,7 +693,7 @@ def _normalize(raw: dict, ctx: dict, text: str, db: Session, parent_id: int) -> 
         }
         result["subtitle"] = f"{child.name} · 当前 {_money(child.available_score):g} 星"
         result["score_text"] = _score_text(delta)
-        result["say"] = result["say"] or ("加星啦" if delta > 0 else "要扣星吗？")
+        result["say"] = result["say"] or ("要加几颗星吗？" if delta > 0 else "要扣星吗？")
         return result
 
     if intent == "exchange_reward":
@@ -720,7 +739,7 @@ def _normalize(raw: dict, ctx: dict, text: str, db: Session, parent_id: int) -> 
         }
         result["subtitle"] = f"{child.name} · 专注 {minutes} 分钟"
         result["can_execute"] = True
-        result["say"] = result["say"] or f"开始 {minutes} 分钟专注吧"
+        result["say"] = result["say"] or f"要开始 {minutes} 分钟专注吗？"
         return result
 
     if intent == "query_today":
@@ -807,6 +826,7 @@ def _apply_daily_limits(steps: list[dict], db: Session, parent_id: int) -> None:
 @router.post("/parse")
 async def parse(
     req: AssistantParseRequest,
+    request: Request,
     current_user=Depends(get_current_parent_user),
     db: Session = Depends(get_db),
 ):
@@ -814,13 +834,19 @@ async def parse(
     if not text:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="说点什么吧")
 
+    # 以令牌里的会话角色为准，忽略客户端上报的 role
+    role = get_request_role(request)
+    session_child_id = get_request_child_id(request)
+
     # 「不是阅读，是练琴」——先学会这个说法，再把它当成对上一句的纠正
     _learn_from_correction(text, current_user.id)
 
     last = memory.last(current_user.id)
-    # 家长有多娃时不点名也能接着说上一个孩子
+    # 儿童会话锁定在进入时选定的孩子；家长有多娃时不点名也能接着说上一个孩子
     child_id = req.child_id
-    if child_id is None and last and last.get("child_id"):
+    if is_kid_role(role) and session_child_id is not None:
+        child_id = session_child_id
+    elif child_id is None and last and last.get("child_id"):
         child_id = last.get("child_id")
     ctx = _build_context(db, current_user, child_id, strict=False)
     current_child = ctx["current"]
@@ -872,18 +898,22 @@ async def parse(
         target_text = str(last.get("text") or text)
         repeated = True
 
+    # 已记住的别名要立刻生效：高置信度规则命中会跳过模型，所以必须先改写文本
+    aliases = memory.alias_pairs(current_user.id)
+    parse_text = apply_aliases(target_text, aliases)
+
     # 第一步：本地规则（支持一句话多件事），高置信度直接返回，零网络延迟
     if not raws:
-        raws = _rule_parse_multi(target_text, ctx, current_child.id)
+        raws = _rule_parse_multi(parse_text, ctx, current_child.id)
     if not raws:
-        single = _rule_parse(target_text, ctx)
+        single = _rule_parse(parse_text, ctx)
         if float(single.get("confidence") or 0) >= 0.6:
             raws = [single]
 
     # 第二步：规则识别不了才调用 AI；先查缓存
     if not raws:
         raw = None
-        cached = _cache_get(current_user.id, target_text)
+        cached = _cache_get(current_user.id, parse_text)
         if cached:
             raw = cached
             source = "cache"
@@ -894,12 +924,12 @@ async def parse(
                 if extra:
                     context_text = context_text + "\n\n" + extra
                 model_text = await asyncio.wait_for(
-                    _call_llm(context_text, target_text), timeout=settings.AI_TIMEOUT_SECONDS
+                    _call_llm(context_text, parse_text), timeout=settings.AI_TIMEOUT_SECONDS
                 )
                 raw = _extract_json(model_text)
                 if raw:
                     source = "ai"
-                    _LLM_CACHE[(current_user.id, target_text)] = (time.time(), raw)
+                    _LLM_CACHE[(current_user.id, parse_text)] = (time.time(), raw)
             except Exception as exc:  # 网络/额度/格式问题都不该让用户看到 500
                 logger.warning("assistant llm failed: %s", exc)
         if raw:
@@ -907,11 +937,16 @@ async def parse(
 
     # 第三步：仍然失败就退回规则结果（unknown），保证一定有响应
     if not raws:
-        raws = [_rule_parse(target_text, ctx)]
+        raws = [_rule_parse(parse_text, ctx)]
         source = "rule"
 
-    steps = [_normalize(r, ctx, target_text, db, current_user.id) for r in raws]
+    steps = [_normalize(r, ctx, parse_text, db, current_user.id) for r in raws]
     steps = [s for s in steps if s.get("action") or s.get("intent") == "unknown"] or steps
+    if is_kid_role(role):
+        steps = [refuse_kid_score_adjust(s) if is_score_adjust_step(s) else s for s in steps]
+    for s in steps:
+        fallback = s.get("say") or "要记下这件事吗？"
+        s["say"] = _confirm_say(s.get("say") or "", fallback)
     _apply_daily_limits(steps, db, current_user.id)
     first = steps[0]
 
@@ -1011,11 +1046,18 @@ def learn_alias(
 
 @router.get("/suggestions")
 def suggestions(
+    request: Request,
     child_id: Optional[int] = None,
     role: str = "parent",
     current_user=Depends(get_current_parent_user),
     db: Session = Depends(get_db),
 ):
+    session_role_name = get_request_role(request)
+    session_child_id = get_request_child_id(request)
+    if is_kid_role(session_role_name) and session_child_id is not None:
+        child_id = session_child_id
+    # 会话角色优先于客户端 query，避免儿童端被提示「加 5 颗星」
+    role = session_role_name if session_role_name else role
     ctx = _build_context(db, current_user, child_id)
     child = ctx["current"]
     items = []

@@ -4,12 +4,12 @@ from app.schemas.promise import PromiseRecordCreate, PromiseRecordUpdate, Promis
 from app.crud.promise import create_promise, get_promises_by_parent, get_promises_by_child, get_promise_by_id, update_promise, delete_promise
 from app.crud.child import get_child_by_id
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
 
 router = APIRouter(prefix="/api/promise", tags=["promise"])
 
 @router.post("", response_model=PromiseRecordResponse)
-def create_promise_record(promise: PromiseRecordCreate, current_user = Depends(get_current_parent_user), 
+def create_promise_record(promise: PromiseRecordCreate, current_user = Depends(require_parent_session), 
                           db: Session = Depends(get_db)):
     child = get_child_by_id(db, promise.child_id)
     if not child or child.parent_id != current_user.id:
@@ -35,7 +35,7 @@ def get_promise_record(promise_id: int, current_user = Depends(get_current_paren
 
 @router.put("/{promise_id}", response_model=PromiseRecordResponse)
 def update_promise_record(promise_id: int, promise: PromiseRecordUpdate, 
-                          current_user = Depends(get_current_parent_user), db: Session = Depends(get_db)):
+                          current_user = Depends(require_parent_session), db: Session = Depends(get_db)):
     updated_promise = update_promise(db, promise_id, current_user.id, promise)
     if not updated_promise:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="承诺书不存在")
@@ -62,7 +62,7 @@ def accept_promise(promise_id: int, current_user=Depends(get_current_parent_user
 
 
 @router.delete("/{promise_id}", response_model=dict)
-def delete_promise_record(promise_id: int, current_user = Depends(get_current_parent_user), 
+def delete_promise_record(promise_id: int, current_user = Depends(require_parent_session), 
                           db: Session = Depends(get_db)):
     success = delete_promise(db, promise_id, current_user.id)
     if not success:

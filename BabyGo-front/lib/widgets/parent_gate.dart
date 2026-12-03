@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
 
@@ -8,6 +9,7 @@ class ParentGate {
   static Future<bool> challenge({
     String title = '需要家长确认',
     String message = '请输入家长账号密码后继续',
+    bool exchangeToParent = false,
   }) async {
     final passwordController = TextEditingController();
     var submitting = false;
@@ -39,7 +41,7 @@ class ParentGate {
                       submitting = true;
                       error = '';
                     });
-                    final passed = await _verify(passwordController.text);
+                    final passed = await _verify(passwordController.text, exchangeToParent: exchangeToParent);
                     if (!context.mounted) return;
                     if (passed) {
                       Get.back(result: true);
@@ -66,7 +68,7 @@ class ParentGate {
                           submitting = true;
                           error = '';
                         });
-                        final passed = await _verify(passwordController.text);
+                        final passed = await _verify(passwordController.text, exchangeToParent: exchangeToParent);
                         if (!context.mounted) return;
                         if (passed) {
                           Get.back(result: true);
@@ -96,10 +98,13 @@ class ParentGate {
     return ok == true;
   }
 
-  static Future<bool> _verify(String password) async {
+  static Future<bool> _verify(String password, {bool exchangeToParent = false}) async {
     final pwd = password.trim();
     if (pwd.length < 6) return false;
     try {
+      if (exchangeToParent) {
+        return await Get.find<UserController>().exitKidSession(pwd);
+      }
       final api = Get.find<ApiService>();
       return await api.verifyPassword(pwd);
     } catch (_) {

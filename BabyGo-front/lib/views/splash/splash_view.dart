@@ -26,6 +26,15 @@ class _SplashViewState extends State<SplashView> {
           final currentChild = storage.getCurrentChild();
           if (currentChild != null) {
             await childController.fetchChildren();
+            final rawId = currentChild['id'];
+            final childId = rawId is int ? rawId : int.tryParse('$rawId');
+            if (childId != null) {
+              final entered = await userController.enterKidSession(childId);
+              if (!entered) {
+                Get.offAllNamed('/role/select');
+                return;
+              }
+            }
             Get.offAllNamed('/kid/home');
           } else {
             Get.offAllNamed('/role/select');

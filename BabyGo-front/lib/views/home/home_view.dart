@@ -194,7 +194,7 @@ class _HomeViewState extends State<HomeView> with RouteAware, WidgetsBindingObse
                   ),
                   SizedBox(height: 3),
                   Text(
-                    '比如「给测试宝宝加 5 颗星」',
+                    '比如「给宝宝加 5 颗星」或「今天表现怎么样」',
                     style: TextStyle(
                       fontSize: 11.5,
                       color: AppTokens.textSecondary,

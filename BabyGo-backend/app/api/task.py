@@ -12,12 +12,12 @@ from app.models.task import DailyCheckRecord
 from app.crud.child import get_child_by_id
 from app.crud.reward import create_score_flow, update_child_score
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
 
 router = APIRouter(prefix="/api/task", tags=["task"])
 
 @router.post("", response_model=TaskConfigResponse)
-def create_task_config(task: TaskConfigCreate, current_user = Depends(get_current_parent_user), 
+def create_task_config(task: TaskConfigCreate, current_user = Depends(require_parent_session), 
                        db: Session = Depends(get_db)):
     return create_task(db, current_user.id, task)
 
@@ -38,7 +38,7 @@ def get_task(task_id: int, current_user = Depends(get_current_parent_user), db: 
     return task
 
 @router.put("/{task_id}", response_model=TaskConfigResponse)
-def update_task_config(task_id: int, task: TaskConfigUpdate, current_user = Depends(get_current_parent_user), 
+def update_task_config(task_id: int, task: TaskConfigUpdate, current_user = Depends(require_parent_session), 
                        db: Session = Depends(get_db)):
     updated_task = update_task(db, task_id, current_user.id, task)
     if not updated_task:
@@ -46,7 +46,7 @@ def update_task_config(task_id: int, task: TaskConfigUpdate, current_user = Depe
     return updated_task
 
 @router.delete("/{task_id}", response_model=dict)
-def delete_task_config(task_id: int, current_user = Depends(get_current_parent_user), 
+def delete_task_config(task_id: int, current_user = Depends(require_parent_session), 
                        db: Session = Depends(get_db)):
     success = delete_task(db, task_id, current_user.id)
     if not success:
@@ -192,7 +192,7 @@ def list_check_reward_configs(current_user = Depends(get_current_parent_user), d
 
 
 @router.post("/check/reward-config", response_model=CheckRewardConfigResponse)
-def create_check_reward(config: CheckRewardConfigCreate, current_user = Depends(get_current_parent_user),
+def create_check_reward(config: CheckRewardConfigCreate, current_user = Depends(require_parent_session),
                         db: Session = Depends(get_db)):
     """为指定打卡类型创建/更新奖励配置"""
     return create_check_reward_config(db, current_user.id, config)
@@ -200,7 +200,7 @@ def create_check_reward(config: CheckRewardConfigCreate, current_user = Depends(
 
 @router.put("/check/reward-config/{config_id}", response_model=CheckRewardConfigResponse)
 def update_check_reward(config_id: int, config: CheckRewardConfigUpdate,
-                        current_user = Depends(get_current_parent_user), db: Session = Depends(get_db)):
+                        current_user = Depends(require_parent_session), db: Session = Depends(get_db)):
     updated = update_check_reward_config(db, config_id, current_user.id, config)
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="配置不存在")
@@ -208,7 +208,7 @@ def update_check_reward(config_id: int, config: CheckRewardConfigUpdate,
 
 
 @router.delete("/check/reward-config/{config_id}", response_model=dict)
-def delete_check_reward(config_id: int, current_user = Depends(get_current_parent_user),
+def delete_check_reward(config_id: int, current_user = Depends(require_parent_session),
                         db: Session = Depends(get_db)):
     success = delete_check_reward_config(db, config_id, current_user.id)
     if not success:

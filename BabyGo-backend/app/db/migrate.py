@@ -23,8 +23,46 @@ def _add_column(conn, table: str, column: str, ddl: str):
         conn.execute(text(f"ALTER TABLE `{table}` ADD COLUMN `{column}` {ddl}"))
 
 
+
+
+def _has_table(conn, table: str) -> bool:
+    rows = conn.execute(
+        text(
+            """
+            SELECT COUNT(*) FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table
+            """
+        ),
+        {"table": table},
+    ).scalar()
+    return bool(rows)
+
+
+def _ensure_assistant_memory(conn):
+    if _has_table(conn, "assistant_memory"):
+        return
+    conn.execute(
+        text(
+            """
+            CREATE TABLE `assistant_memory` (
+                `parent_id` INT NOT NULL,
+                `recent` JSON NOT NULL,
+                `aliases` JSON NOT NULL,
+                `last_child_id` INT NULL,
+                `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`parent_id`),
+                CONSTRAINT `fk_assistant_memory_parent`
+                    FOREIGN KEY (`parent_id`) REFERENCES `parent_user`(`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """
+        )
+    )
+
+
 def ensure_runtime_schema(engine: Engine):
     with engine.begin() as conn:
+        _ensure_assistant_memory(conn)
         _add_column(conn, "child_info", "gender", "VARCHAR(10) NULL COMMENT '性别 male/female/other'")
         _add_column(
             conn,

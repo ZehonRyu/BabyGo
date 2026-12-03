@@ -321,22 +321,6 @@ class _LoginViewState extends State<LoginView> {
                             ),
                           ),
                         ),
-                        // 矮屏优先保证表单完整可见，测试账号入口让位隐藏
-                        if (!compact) ...[
-                          const SizedBox(height: 18),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 10,
-                            children: [
-                              _demoChip('测试家庭', '13900001111',
-                                  Icons.science_rounded),
-                              _demoChip('家长体验', '13800138001',
-                                  Icons.family_restroom_rounded),
-                              _demoChip('管理员体验', '18900000000',
-                                  Icons.admin_panel_settings_rounded),
-                            ],
-                          ),
-                        ],
                         const SizedBox(height: 8),
                           ],
                         ),
@@ -347,38 +331,6 @@ class _LoginViewState extends State<LoginView> {
               );
             },
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _demoChip(String label, String phone, IconData icon) {
-    return GestureDetector(
-      onTap: () {
-        if (!_isLogin) {
-          setState(() => _isLogin = true);
-        }
-        _phoneController.text = phone;
-        _passwordController.text = '123456';
-        setState(() {
-          _phoneError = _passwordError = null;
-        });
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.16),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: Colors.white.withOpacity(0.35)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: Colors.white),
-            const SizedBox(width: 6),
-            Text('$label · 点击填入',
-                style: const TextStyle(fontSize: 12, color: Colors.white)),
-          ],
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/kid_decor.dart';
+import 'package:babygo_front/widgets/parent_gate.dart';
 
 class RoleSelectView extends StatefulWidget {
   @override
@@ -272,7 +273,20 @@ class _RoleSelectViewState extends State<RoleSelectView> {
   }
 
   void _selectRole(String role) async {
-    Get.find<UserController>().setRole(role);
+    final user = Get.find<UserController>();
+    if (role == 'parent' && user.isKidSession) {
+      final ok = await ParentGate.challenge(
+        title: '回到家长控制',
+        message: '请输入家长密码，确认后再进入家长端',
+        exchangeToParent: true,
+      );
+      if (!ok) {
+        Get.snackbar('未通过', '需要正确的家长密码才能进入家长端',
+            snackPosition: SnackPosition.BOTTOM);
+        return;
+      }
+    }
+    user.setRole(role);
 
     if (role == 'parent') {
       setState(() => _isLoading = true);

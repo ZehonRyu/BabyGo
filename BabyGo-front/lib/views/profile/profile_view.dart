@@ -5,6 +5,10 @@ import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/config/app_version.dart';
 import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:image_picker/image_picker.dart';
 
 class ProfileView extends StatefulWidget {
   @override
@@ -38,15 +42,29 @@ class _ProfileViewState extends State<ProfileView> {
             width: double.infinity,
             child: Column(
               children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  padding: EdgeInsets.all(6),
-                  child: Image.asset('assets/images/mascot.png', fit: BoxFit.contain),
+                GestureDetector(
+                  onTap: _editProfile,
+                  child: Obx(() {
+                    final avatar = Safe.str(_userController.user['avatar_url']);
+                    return Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        image: avatar.startsWith('http')
+                            ? DecorationImage(
+                                image: NetworkImage(avatar),
+                                fit: BoxFit.cover,
+                              )
+                            : null,
+                      ),
+                      padding: avatar.startsWith('http') ? EdgeInsets.zero : const EdgeInsets.all(6),
+                      child: avatar.startsWith('http')
+                          ? null
+                          : Image.asset('assets/images/mascot.png', fit: BoxFit.contain),
+                    );
+                  }),
                 ),
                 SizedBox(height: 16),
                 Obx(() {
@@ -97,6 +115,27 @@ class _ProfileViewState extends State<ProfileView> {
                 ),
                 Divider(height: 1),
                 ListTile(
+                  leading: Icon(Icons.edit, color: AppTokens.primary),
+                  title: Text('昵称和头像'),
+                  trailing: Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: _editProfile,
+                ),
+                Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.privacy_tip_outlined, color: AppTokens.primary),
+                  title: Text('隐私政策'),
+                  trailing: Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => Get.toNamed('/legal/privacy'),
+                ),
+                Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.article_outlined, color: AppTokens.primary),
+                  title: Text('用户协议'),
+                  trailing: Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => Get.toNamed('/legal/agreement'),
+                ),
+                Divider(height: 1),
+                ListTile(
                   leading: Icon(Icons.info, color: AppTokens.primary),
                   title: Text('关于我们'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
@@ -120,6 +159,93 @@ class _ProfileViewState extends State<ProfileView> {
         ],
       ),
     );
+  }
+
+
+  Future<void> _editProfile() async {
+    final nameCtrl = TextEditingController(
+      text: Safe.str(_userController.user['nickname'], ''),
+    );
+    String? avatarUrl = Safe.str(_userController.user['avatar_url']);
+    if (avatarUrl.isEmpty) avatarUrl = null;
+
+    await showAppFormSheet(
+      context: context,
+      title: '编辑个人资料',
+      subtitle: '头像在未配置对象存储时仅保存为服务器本地预览',
+      icon: Icons.person_outline,
+      submitText: '保存',
+      children: [
+        StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return Column(
+              children: [
+                GestureDetector(
+                  onTap: () async {
+                    try {
+                      final picked = await ImagePicker().pickImage(
+                        source: ImageSource.gallery,
+                        imageQuality: 85,
+                        maxWidth: 800,
+                      );
+                      if (picked == null) return;
+                      final uploaded =
+                          await Get.find<ApiService>().uploadImage(picked.path);
+                      final url = uploaded['url']?.toString() ?? '';
+                      if (url.isEmpty) {
+                        Get.snackbar('提示', '头像暂时不能上传，请稍后再试',
+                            snackPosition: SnackPosition.BOTTOM);
+                        return;
+                      }
+                      setLocal(() => avatarUrl = url);
+                    } catch (_) {
+                      Get.snackbar('提示', '头像暂时不能上传，请稍后再试',
+                          snackPosition: SnackPosition.BOTTOM);
+                    }
+                  },
+                  child: CircleAvatar(
+                    radius: 36,
+                    backgroundImage: (avatarUrl ?? '').startsWith('http')
+                        ? NetworkImage(avatarUrl!)
+                        : null,
+                    child: (avatarUrl ?? '').startsWith('http')
+                        ? null
+                        : const Icon(Icons.add_a_photo_outlined),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('点击更换头像', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 16),
+                AppTextField(
+                  controller: nameCtrl,
+                  label: '昵称',
+                  hint: '怎么称呼你',
+                  maxLength: 20,
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+      onSubmit: () async {
+        final name = nameCtrl.text.trim();
+        if (name.isEmpty) {
+          Get.snackbar('提示', '请填写昵称', snackPosition: SnackPosition.BOTTOM);
+          return false;
+        }
+        final ok = await _userController.updateProfile(
+          nickname: name,
+          avatarUrl: avatarUrl,
+        );
+        if (ok) {
+          Get.snackbar('已保存', '个人资料已更新', snackPosition: SnackPosition.BOTTOM);
+        } else {
+          Get.snackbar('失败', '暂时没能保存，请稍后再试', snackPosition: SnackPosition.BOTTOM);
+        }
+        return ok;
+      },
+    );
+    nameCtrl.dispose();
   }
 
   void _logout() {

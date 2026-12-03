@@ -7,7 +7,7 @@ from app.crud.child import get_child_by_id, update_child_score
 from app.crud.reward import create_score_flow
 from app.crud.task import get_task_by_id
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
 
 router = APIRouter(prefix="/api/tomato", tags=["tomato"])
 
@@ -128,7 +128,7 @@ def stop_tomato(tomato_id: int, status: int = 2, current_user = Depends(get_curr
     return updated_tomato
 
 @router.post("/remote/stop", response_model=dict)
-def remote_stop_tomato(stop_data: TomatoRemoteStop, current_user = Depends(get_current_parent_user), 
+def remote_stop_tomato(stop_data: TomatoRemoteStop, current_user = Depends(require_parent_session), 
                        db: Session = Depends(get_db)):
     tomato = get_tomato_by_id(db, stop_data.tomato_id)
     if not tomato:

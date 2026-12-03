@@ -15,6 +15,7 @@ import 'package:babygo_front/views/check/check_reward_config_view.dart';
 import 'package:babygo_front/views/stats/stats_view.dart';
 import 'package:babygo_front/views/family/supervise_view.dart';
 import 'package:babygo_front/views/settings/settings_view.dart';
+import 'package:babygo_front/views/legal/legal_view.dart';
 import 'package:babygo_front/widgets/voice_assistant.dart';
 import 'package:babygo_front/child_kid/views/kid_home.dart';
 import 'package:babygo_front/child_kid/views/kid_check.dart';
@@ -39,6 +40,8 @@ class AppRoutes {
   static const String STATS = '/stats';
   static const String SUPERVISE = '/family/supervise';
   static const String SETTINGS = '/settings';
+  static const String LEGAL_PRIVACY = '/legal/privacy';
+  static const String LEGAL_AGREEMENT = '/legal/agreement';
   static const String ASSISTANT = '/assistant';
 
   static const String KID_HOME = '/kid/home';
@@ -71,6 +74,8 @@ class AppRoutes {
       ),
     ),
     GetPage(name: SETTINGS, page: () => SettingsView()),
+    GetPage(name: LEGAL_PRIVACY, page: () => const LegalView(kind: 'privacy')),
+    GetPage(name: LEGAL_AGREEMENT, page: () => const LegalView(kind: 'agreement')),
     GetPage(name: KID_HOME, page: () => KidHomeView()),
     GetPage(name: KID_CHECK, page: () => KidCheckView()),
     GetPage(name: KID_TOMATO, page: () => KidTomatoView()),
