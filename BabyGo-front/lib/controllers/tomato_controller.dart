@@ -149,6 +149,10 @@ class TomatoController extends GetxController {
   }
 
   Future<void> fetchTomatoStatus(int childId) async {
+    if (isRunning.value && _watchingChildId == childId && _timer != null) {
+      // 小星确认后已经通过 startTomato 进入倒计时，避免重复拉状态再开一组计时器
+      return;
+    }
     try {
       final response = await _apiService.getTomatoStatus(childId);
       final map = Map<String, dynamic>.from(response);

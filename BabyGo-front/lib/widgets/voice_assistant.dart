@@ -5,7 +5,9 @@ import 'package:get/get.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'package:babygo_front/controllers/tomato_controller.dart';
 import 'package:babygo_front/routes/app_nav.dart';
+import 'package:babygo_front/routes/app_routes.dart';
 import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 
@@ -63,6 +65,7 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
   bool _speechReady = false;
   bool _applying = false;
   bool _applied = false;
+  bool _pendingFocus = false;
 
   Color get _accent =>
       widget.kidMode ? AppTokens.kidPrimary : AppTokens.primary;
@@ -260,6 +263,13 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
       (data['subtitle'] ?? data['title'] ?? _heard).toString(),
     );
 
+    if (_pendingFocus) {
+      _applied = true;
+      _applying = false;
+      Get.offNamed(widget.kidMode ? AppRoutes.KID_TOMATO : AppRoutes.TOMATO);
+      return;
+    }
+
     setState(() {
       _stage = _Stage.done;
       _applying = false;
@@ -295,12 +305,18 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
         break;
       case 'start_tomato':
         final minutes = (action['minutes'] as num?)?.toInt() ?? 25;
-        await _api.startTomato(
-          (action['child_id'] as num).toInt(),
-          null,
-          minutes,
-          'app',
-        );
+        final childId = (action['child_id'] as num).toInt();
+        final tomato = Get.find<TomatoController>();
+        var ok = await tomato.startTomato(childId, null, minutes, 'app');
+        if (!ok) {
+          // 可能已经有进行中的专注，接着进入倒计时页
+          await tomato.fetchTomatoStatus(childId);
+          ok = tomato.isRunning.value;
+        }
+        if (!ok) {
+          throw Exception('专注没有开始，请稍后再试');
+        }
+        _pendingFocus = true;
         break;
       default:
         break;
@@ -334,6 +350,7 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
       _result = null;
       _error = '';
       _applying = false;
+      _pendingFocus = false;
     });
   }
 
@@ -916,7 +933,7 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
                     ? (runnable == steps.length
                         ? '一起记下这 $runnable 件事'
                         : '只记下能做的 $runnable 件')
-                    : '就这样';
+                    : '确认，按这个做';
             return _primaryButton(
               label,
               canRunAny ? _apply : _reset,
@@ -1038,7 +1055,7 @@ class _VoiceAssistantViewState extends State<VoiceAssistantView>
         Text(
           _skippedCount > 0
               ? '另外 $_skippedCount 件今天做不了，明天再来'
-              : (widget.kidMode ? '你真棒，星星已经到账啦' : '已经同步给孩子了'),
+              : (widget.kidMode ? '已经记下来啦，你真棒' : '确认完成，已经同步给孩子了'),
           style: const TextStyle(
             fontSize: 12.5,
             color: AppTokens.textSecondary,

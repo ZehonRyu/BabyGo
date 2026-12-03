@@ -31,12 +31,8 @@ class UserController extends GetxController {
       final access = response['access_token']?.toString() ?? '';
       if (access.isEmpty) return false;
       token.value = access;
-      final u = response['user'];
-      user
-        ..clear()
-        ..assignAll(u is Map ? Map<String, dynamic>.from(u) : {});
+      _applyAuthPayload(response);
       isLoggedIn.value = true;
-      _storage.saveUser(Map<String, dynamic>.from(user));
       return true;
     } catch (e) {
       print('Login error: $e');
@@ -50,12 +46,8 @@ class UserController extends GetxController {
       final access = response['access_token']?.toString() ?? '';
       if (access.isEmpty) return false;
       token.value = access;
-      final u = response['user'];
-      user
-        ..clear()
-        ..assignAll(u is Map ? Map<String, dynamic>.from(u) : {});
+      _applyAuthPayload(response);
       isLoggedIn.value = true;
-      _storage.saveUser(Map<String, dynamic>.from(user));
       return true;
     } catch (e) {
       print('Register error: $e');
@@ -74,6 +66,76 @@ class UserController extends GetxController {
   void setRole(String value) {
     role.value = value;
     _storage.saveRole(value);
+  }
+
+  bool get isKidSession => _storage.getSessionRole() == 'kid';
+
+  void _applyAuthPayload(Map<String, dynamic> data) {
+    final access = data['access_token']?.toString() ?? '';
+    if (access.isNotEmpty) token.value = access;
+    final sessionRole = data['session_role']?.toString();
+    if (sessionRole != null && sessionRole.isNotEmpty) {
+      _storage.saveSessionRole(sessionRole);
+    }
+    final u = data['user'];
+    if (u is Map) {
+      user
+        ..clear()
+        ..assignAll(Map<String, dynamic>.from(u));
+      _storage.saveUser(Map<String, dynamic>.from(user));
+    }
+  }
+
+  Future<bool> enterKidSession(int childId) async {
+    try {
+      final data = await _apiService.enterKidSession(childId);
+      _applyAuthPayload(data);
+      setRole('child');
+      return true;
+    } catch (e) {
+      print('Enter kid session error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> exitKidSession(String password) async {
+    try {
+      final data = await _apiService.exitKidSession(password);
+      _applyAuthPayload(data);
+      setRole('');
+      return true;
+    } catch (e) {
+      print('Exit kid session error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> updateProfile({String? nickname, String? avatarUrl}) async {
+    try {
+      final payload = <String, dynamic>{};
+      if (nickname != null) payload['nickname'] = nickname;
+      if (avatarUrl != null) payload['avatar_url'] = avatarUrl;
+      final response = await _apiService.updateUserInfo(payload);
+      user
+        ..clear()
+        ..assignAll(Map<String, dynamic>.from(response));
+      _storage.saveUser(Map<String, dynamic>.from(user));
+      return true;
+    } catch (e) {
+      print('Update profile error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> deleteAccount(String password) async {
+    try {
+      await _apiService.deleteAccount(password);
+      logout();
+      return true;
+    } catch (e) {
+      print('Delete account error: $e');
+      return false;
+    }
   }
 
   Future<void> fetchUserInfo() async {

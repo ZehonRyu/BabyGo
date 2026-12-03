@@ -20,6 +20,17 @@ class StorageUtil {
 
   void saveRole(String role) => _userBox.put('role', role);
 
+  String? getSessionRole() => _userBox.get('session_role');
+
+  void saveSessionRole(String? role) {
+    if (role == null || role.isEmpty) {
+      _userBox.delete('session_role');
+    } else {
+      _userBox.put('session_role', role);
+    }
+  }
+
+
   Map<String, dynamic>? getCurrentChild() {
     final data = _userBox.get('current_child');
     if (data == null) return null;
@@ -61,6 +72,7 @@ class StorageUtil {
     _userBox.delete('token_expires_at');
     _userBox.delete('user');
     _userBox.delete('role');
+    _userBox.delete('session_role');
     _userBox.delete('current_child');
   }
 

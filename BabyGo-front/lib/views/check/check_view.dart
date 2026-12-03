@@ -7,6 +7,10 @@ import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/widgets/child_dropdown.dart';
 import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:babygo_front/services/api_service.dart';
 
 class CheckView extends StatefulWidget {
   @override
@@ -204,7 +208,34 @@ class _CheckViewState extends State<CheckView> {
     }
   }
 
-  void _createCheckRecord(String checkType) {
+  Future<String?> _pickAndUploadPhoto() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1600,
+      );
+      if (picked == null) return null;
+      final uploaded = await Get.find<ApiService>().uploadImage(picked.path);
+      final url = uploaded['url']?.toString() ?? '';
+      if (url.isEmpty) {
+        Get.snackbar('提示', '图片暂时不能上传，请稍后再试或先只填文字',
+            snackPosition: SnackPosition.BOTTOM);
+        return null;
+      }
+      if (uploaded['preview_only'] == true) {
+        Get.snackbar('已保存预览', '当前是本地预览上传，正式对象存储尚未配置',
+            snackPosition: SnackPosition.BOTTOM);
+      }
+      return url;
+    } catch (_) {
+      Get.snackbar('提示', '图片暂时不能上传，请稍后再试或先只填文字',
+          snackPosition: SnackPosition.BOTTOM);
+      return null;
+    }
+  }
+
+  Future<void> _createCheckRecord(String checkType) async {
     final childId = Safe.asInt(_childController.selectedChild['id'], -1);
     if (childId < 0) {
       Get.snackbar('提示', '请先添加儿童', snackPosition: SnackPosition.BOTTOM);
@@ -219,47 +250,161 @@ class _CheckViewState extends State<CheckView> {
       }
     }
 
-    Get.dialog(
-      AlertDialog(
-        title: Text(_getCheckTypeName(checkType)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (rewardScore > 0)
-              Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                  '完成可获得 $rewardScore 颗星星',
-                  style: TextStyle(color: Color(0xFFf5a623), fontWeight: FontWeight.bold),
+    _contentController.clear();
+    String? snackCategory;
+    TimeOfDay? snackTime;
+    String? companionType;
+    int? companionMinutes;
+    int? taskId;
+    String? photoUrl;
+
+    if (checkType == 'homework') {
+      await _taskController.fetchTasks(childId);
+    }
+
+    showAppFormSheet(
+      context: context,
+      title: _getCheckTypeName(checkType),
+      subtitle: rewardScore > 0 ? '完成可获得 $rewardScore 颗星星' : '填写后确认才会记上一笔',
+      icon: _getCheckIcon(checkType),
+      submitText: '确认打卡',
+      children: [
+        StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final tasks = _taskController.tasks;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (checkType == 'homework' && tasks.isNotEmpty) ...[
+                  DropdownButtonFormField<int?>(
+                    value: taskId,
+                    isExpanded: true,
+                    hint: const Text('关联任务（可选）'),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                          value: null, child: Text('不关联具体任务')),
+                      ...tasks.map((t) => DropdownMenuItem<int?>(
+                            value: Safe.asInt(t['id'], -1),
+                            child: Text(Safe.str(t['task_name'], '任务')),
+                          )),
+                    ],
+                    onChanged: (v) => setLocal(() => taskId = v),
+                    decoration:
+                        const InputDecoration(border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (checkType == 'snack') ...[
+                  const Text('零食分类', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: ['水果', '奶制品', '坚果', '饼干', '糖果', '其他']
+                        .map((item) => ChoiceChip(
+                              label: Text(item),
+                              selected: snackCategory == item,
+                              onSelected: (_) =>
+                                  setLocal(() => snackCategory = item),
+                            ))
+                        .toList(),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('食用时间'),
+                    subtitle: Text(snackTime == null
+                        ? '可选'
+                        : snackTime!.format(ctx)),
+                    trailing: const Icon(Icons.schedule_outlined),
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: ctx,
+                        initialTime: snackTime ?? TimeOfDay.now(),
+                      );
+                      if (picked != null) setLocal(() => snackTime = picked);
+                    },
+                  ),
+                ],
+                if (checkType == 'companion') ...[
+                  const Text('陪伴类型', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: ['一起玩', '一起读书', '户外散步', '聊天谈心', '其他']
+                        .map((item) => ChoiceChip(
+                              label: Text(item),
+                              selected: companionType == item,
+                              onSelected: (_) =>
+                                  setLocal(() => companionType = item),
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('陪伴时长', style: TextStyle(fontWeight: FontWeight.w700)),
+                  Wrap(
+                    spacing: 8,
+                    children: [10, 20, 30, 45, 60]
+                        .map((m) => ChoiceChip(
+                              label: Text('$m 分钟'),
+                              selected: companionMinutes == m,
+                              onSelected: (_) =>
+                                  setLocal(() => companionMinutes = m),
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                AppTextField(
+                  controller: _contentController,
+                  label: '备注（可选）',
+                  hint: '今天完成了什么？',
+                  maxLines: 3,
+                  textInputAction: TextInputAction.done,
                 ),
-              ),
-            TextField(
-              controller: _contentController,
-              decoration: InputDecoration(labelText: '备注（可选）', hintText: '今天完成了什么？'),
-              maxLines: 3,
-              textInputAction: TextInputAction.done,
-            ),
-          ],
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final url = await _pickAndUploadPhoto();
+                    if (url != null) setLocal(() => photoUrl = url);
+                  },
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: Text(photoUrl == null ? '添加照片（可选，本地预览上传）' : '更换照片'),
+                ),
+              ],
+            );
+          },
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('取消')),
-          TextButton(
-            onPressed: () async {
-              final success = await _taskController.createCheckRecord({
-                'child_id': childId,
-                'check_type': checkType,
-                'content': _contentController.text.trim(),
-              });
-              if (success) {
-                Get.back();
-                _contentController.clear();
-              }
-            },
-            child: Text('确定'),
-          ),
-        ],
-      ),
+      ],
+      onSubmit: () async {
+        final parts = <String>[];
+        if (checkType == 'snack' && snackCategory != null) {
+          parts.add('分类：$snackCategory');
+        }
+        if (checkType == 'snack' && snackTime != null) {
+          parts.add('时间：${snackTime!.format(context)}');
+        }
+        if (checkType == 'companion' && companionType != null) {
+          parts.add('陪伴：$companionType');
+        }
+        if (checkType == 'companion' && companionMinutes != null) {
+          parts.add('时长：$companionMinutes分钟');
+        }
+        final note = _contentController.text.trim();
+        if (note.isNotEmpty) parts.add(note);
+        final payload = <String, dynamic>{
+          'child_id': childId,
+          'check_type': checkType,
+          'content': parts.join(' · '),
+        };
+        if (taskId != null && taskId! > 0) payload['task_id'] = taskId;
+        if (photoUrl != null && photoUrl!.isNotEmpty) {
+          payload['image_urls'] = [photoUrl];
+        }
+        final success = await _taskController.createCheckRecord(payload);
+        if (success) {
+          _contentController.clear();
+        }
+        return success;
+      },
     );
   }
 }

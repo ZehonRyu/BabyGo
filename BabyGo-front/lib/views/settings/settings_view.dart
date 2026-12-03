@@ -169,13 +169,43 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                _section('关于'),
+                _section('关于与条款'),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.star_outline),
+                        title: const Text('小成长星'),
+                        subtitle: const Text('儿童成长激励打卡'),
+                        trailing: Text('v${AppVersion.version}'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.privacy_tip_outlined),
+                        title: const Text('隐私政策'),
+                        subtitle: const Text('当前为上架前占位说明'),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Get.toNamed('/legal/privacy'),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.article_outlined),
+                        title: const Text('用户协议'),
+                        subtitle: const Text('当前为上架前占位说明'),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Get.toNamed('/legal/agreement'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _section('账号注销'),
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.star_outline),
-                    title: const Text('小成长星'),
-                    subtitle: const Text('儿童成长激励打卡'),
-                    trailing: Text('v${AppVersion.version}'),
+                    leading: const Icon(Icons.person_off_outlined, color: Colors.red),
+                    title: const Text('注销账号'),
+                    subtitle: const Text('将删除家庭账号及名下儿童、打卡等数据，且不可恢复'),
+                    onTap: _deleteAccount,
                   ),
                 ),
               ],
@@ -188,6 +218,77 @@ class _SettingsViewState extends State<SettingsView> {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(title, style: TextStyle(fontSize: 13, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
     );
+  }
+
+
+  Future<void> _deleteAccount() async {
+    final passwordCtrl = TextEditingController();
+    var submitting = false;
+    var error = '';
+    final confirmed = await Get.dialog<bool>(
+      StatefulBuilder(
+        builder: (context, setLocal) {
+          return AlertDialog(
+            title: const Text('确认注销账号？'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '注销后，家庭账号、儿童档案、打卡和积分记录都会被删除，且无法恢复。请输入登录密码确认。',
+                  style: TextStyle(height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                AppTextField(
+                  controller: passwordCtrl,
+                  label: '登录密码',
+                  obscureText: true,
+                  errorText: error.isEmpty ? null : error,
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final pwd = passwordCtrl.text.trim();
+                        if (pwd.length < 6) {
+                          setLocal(() => error = '请输入至少 6 位密码');
+                          return;
+                        }
+                        setLocal(() {
+                          submitting = true;
+                          error = '';
+                        });
+                        final ok = await _user.deleteAccount(pwd);
+                        if (!context.mounted) return;
+                        if (ok) {
+                          Get.back(result: true);
+                        } else {
+                          setLocal(() {
+                            submitting = false;
+                            error = '密码不正确，或暂时无法注销';
+                          });
+                        }
+                      },
+                child: const Text('确认注销', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          );
+        },
+      ),
+      barrierDismissible: false,
+    );
+    passwordCtrl.dispose();
+    if (confirmed == true) {
+      Get.offAllNamed('/login');
+      Get.snackbar('已注销', '账号和相关数据已删除', snackPosition: SnackPosition.BOTTOM);
+    }
   }
 
   void _saveApi() {
