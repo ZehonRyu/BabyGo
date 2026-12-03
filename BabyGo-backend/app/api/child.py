@@ -3,12 +3,12 @@ from sqlalchemy.orm import Session
 from app.schemas.child import ChildInfoCreate, ChildInfoUpdate, ChildInfoResponse
 from app.crud.child import create_child, get_children_by_parent, get_child_by_id, update_child, delete_child
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
 
 router = APIRouter(prefix="/api/child", tags=["child"])
 
 @router.post("", response_model=ChildInfoResponse)
-def create_child_info(child: ChildInfoCreate, current_user = Depends(get_current_parent_user), 
+def create_child_info(child: ChildInfoCreate, current_user = Depends(require_parent_session), 
                       db: Session = Depends(get_db)):
     from app.crud.habit import get_system_value
     max_children = int(get_system_value(db, "max_children_per_parent", "5") or 5)
@@ -35,7 +35,7 @@ def get_child(child_id: int, current_user = Depends(get_current_parent_user), db
     return child
 
 @router.put("/{child_id}", response_model=ChildInfoResponse)
-def update_child_info(child_id: int, child: ChildInfoUpdate, current_user = Depends(get_current_parent_user), 
+def update_child_info(child_id: int, child: ChildInfoUpdate, current_user = Depends(require_parent_session), 
                       db: Session = Depends(get_db)):
     updated_child = update_child(db, child_id, current_user.id, child)
     if not updated_child:
@@ -43,7 +43,7 @@ def update_child_info(child_id: int, child: ChildInfoUpdate, current_user = Depe
     return updated_child
 
 @router.delete("/{child_id}", response_model=dict)
-def delete_child_info(child_id: int, current_user = Depends(get_current_parent_user), 
+def delete_child_info(child_id: int, current_user = Depends(require_parent_session), 
                       db: Session = Depends(get_db)):
     success = delete_child(db, child_id, current_user.id)
     if not success:

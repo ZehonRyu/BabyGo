@@ -27,6 +27,8 @@ class TokenResponse(BaseModel):
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
     expires_in: int = 7200  # seconds
+    session_role: str = "parent"
+    session_child_id: Optional[int] = None
     user: ParentUserResponse
 
 
@@ -35,4 +37,17 @@ class RefreshTokenRequest(BaseModel):
 
 
 class VerifyPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6)
+
+
+class UserUpdateRequest(BaseModel):
+    nickname: Optional[str] = Field(None, max_length=50)
+    avatar_url: Optional[str] = Field(None, max_length=500)
+
+
+class EnterKidSessionRequest(BaseModel):
+    child_id: int
+
+
+class DeleteAccountRequest(BaseModel):
     password: str = Field(..., min_length=6)

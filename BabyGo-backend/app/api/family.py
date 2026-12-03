@@ -2,13 +2,14 @@
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
+from app.services.assistant_policy import KID_SCORE_ADJUST_DETAIL, PARENT_ONLY_DETAIL
 from app.crud.child import get_child_by_id, get_children_by_parent
 from app.crud.habit import build_today_plan
 from app.crud.reward import create_score_flow, update_child_score
@@ -18,6 +19,15 @@ from app.models.reward import RewardExchange
 from app.schemas.task import DailyCheckRecordResponse
 
 router = APIRouter(prefix="/api/family", tags=["family"])
+
+
+async def _require_score_adjust_parent(request: Request):
+    return await require_parent_session(request, detail=KID_SCORE_ADJUST_DETAIL)
+
+
+async def _require_review_parent(request: Request):
+    return await require_parent_session(request, detail=PARENT_ONLY_DETAIL)
+
 
 TYPE_LABELS = {
     "homework": "作业专注",
@@ -200,7 +210,7 @@ def list_pending_checks(
 def review_check(
     record_id: int,
     body: ReviewRequest,
-    current_user=Depends(get_current_parent_user),
+    current_user=Depends(_require_review_parent),
     db: Session = Depends(get_db),
 ):
     record = db.query(DailyCheckRecord).filter(DailyCheckRecord.id == record_id).first()
@@ -247,7 +257,7 @@ def review_check(
 @router.post("/score-adjust")
 def score_adjust(
     body: ScoreAdjustRequest,
-    current_user=Depends(get_current_parent_user),
+    current_user=Depends(_require_score_adjust_parent),
     db: Session = Depends(get_db),
 ):
     child = get_child_by_id(db, body.child_id)
