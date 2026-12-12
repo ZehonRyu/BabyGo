@@ -1,4 +1,5 @@
 """Family supervise: today overview, pending reviews, score adjust."""
+import json
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -178,6 +179,16 @@ def _record_brief(r: DailyCheckRecord) -> dict:
         "pending_score": float(getattr(r, "pending_score", 0) or 0),
         "review_status": int(getattr(r, "review_status", 0) or 0),
         "parent_comment": getattr(r, "parent_comment", None),
+        # 证据打卡字段：老记录为空 / none，前端据此显示 AI 判定
+        "check_kind": getattr(r, "check_type", ""),
+        "evidence_kind": getattr(r, "evidence_kind", None),
+        "image_urls": (json.loads(r.image_urls) if getattr(r, "image_urls", None) else []),
+        "ai_status": getattr(r, "ai_status", None) or "none",
+        "ai_reason": getattr(r, "ai_reason", None),
+        "ai_confidence": float(getattr(r, "ai_confidence", 0) or 0),
+        "reward_kind": getattr(r, "reward_kind", None) or "none",
+        "auto_reward": bool(getattr(r, "auto_reward", False)),
+        "promise_text": getattr(r, "promise_text", None),
     }
 
 

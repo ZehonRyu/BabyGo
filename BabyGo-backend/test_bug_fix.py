@@ -7,8 +7,10 @@ JWT_SECRET = "babygo_jwt_secret_key_2026"
 
 
 def main():
-    # 1. 登录
-    r = requests.post(f"{BASE}/user/login", json={"phone": "18988888888", "password": "123456"})
+    # 1. 登录（账号不存在就先注册，避免写死手机号在别的库里失效）
+    requests.post(f"{BASE}/user/register", json={
+        "phone": "18988888888", "password": "123456", "nickname": "测试家长", "code": "123456"})
+    r = requests.post(f"{BASE}/user/login", json={"phone": "18988888888", "password": "123456", "code": "123456"})
     assert r.status_code == 200, f"Login failed: {r.status_code}"
     token = r.json()["access_token"]
     payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
@@ -93,7 +95,7 @@ def main():
         print("[OK] Score is not negative")
 
     # 8. 测试管理员登录
-    r = requests.post(f"{BASE}/user/login", json={"phone": "18900000000", "password": "123456"})
+    r = requests.post(f"{BASE}/user/login", json={"phone": "18900000000", "password": "123456", "code": "123456"})
     assert r.status_code == 200, f"Admin login failed: {r.status_code}"
     admin_token = r.json()["access_token"]
     admin_payload = jwt.decode(admin_token, JWT_SECRET, algorithms=["HS256"])

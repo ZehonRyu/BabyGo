@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/services/push_service.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 
 class UserController extends GetxController {
@@ -10,6 +11,8 @@ class UserController extends GetxController {
   RxMap<String, dynamic> user = RxMap<String, dynamic>({});
   RxBool isLoggedIn = false.obs;
   RxString role = ''.obs;
+  /// 最近一次登录/注册失败的原因，供登录页直接展示服务端文案
+  String? lastError;
 
   @override
   void onInit() {
@@ -25,37 +28,51 @@ class UserController extends GetxController {
     }
   }
 
-  Future<bool> login(String phone, String password) async {
+  Future<bool> login(String phone, String password, String code) async {
+    lastError = null;
     try {
-      final response = await _apiService.login(phone, password);
+      final response = await _apiService.login(phone, password, code);
       final access = response['access_token']?.toString() ?? '';
       if (access.isEmpty) return false;
       token.value = access;
       _applyAuthPayload(response);
       isLoggedIn.value = true;
+      PushService().start();
+      PushService().reportIdentityEvent('login');
       return true;
     } catch (e) {
       print('Login error: $e');
+      lastError = ApiService.serverMessage(e) ?? '登录失败，请稍后再试';
       return false;
     }
   }
 
-  Future<bool> register(String phone, String password, String nickname) async {
+  Future<bool> register(
+      String phone, String password, String nickname, String code) async {
+    lastError = null;
     try {
-      final response = await _apiService.register(phone, password, nickname);
+      final response = await _apiService.register(phone, password, nickname, code);
       final access = response['access_token']?.toString() ?? '';
       if (access.isEmpty) return false;
       token.value = access;
       _applyAuthPayload(response);
       isLoggedIn.value = true;
+      PushService().start();
+      PushService().reportIdentityEvent('login');
       return true;
     } catch (e) {
       print('Register error: $e');
+      lastError = ApiService.serverMessage(e) ?? '注册失败，请稍后再试';
       return false;
     }
   }
 
   void logout() {
+    // 先上报再清 token：让监督方看到本次登出（含输入账号密码重新登录的场景）。
+    PushService().reportIdentityEvent('logout', tokenOverride: token.value);
+    // 注销服务端会话，避免旧令牌在有效期内继续可用；失败不影响本地登出。
+    _apiService.logoutServer(token: token.value);
+    PushService().stop();
     token.value = '';
     user.value = {};
     role.value = '';
@@ -70,12 +87,34 @@ class UserController extends GetxController {
 
   bool get isKidSession => _storage.getSessionRole() == 'kid';
 
+  /// 仅被监督账号：孩子用自己手机号注册，被家长的家庭关系绑定。
+  /// 这类账号登录后直接进入孩子端，没有家长端。
+  bool get isSupervised => user['supervised_only'] == true;
+
+  /// 登录成功后该去哪个页面：不问身份，直接进我的空间。
+  /// 只有孩子会话（设备码激活、或孩子账号加入家庭后）才落到小孩视图。
+  String get landingRoute {
+    if (isKidSession) {
+      final childId = _storage.getSessionChildId();
+      return childId == null ? '/join' : '/kid/home';
+    }
+    return '/main';
+  }
+
+  /// 把一次鉴权响应（登录/激活设备/加入邀请）写进本地会话。
+  void applyAuthPayload(Map<String, dynamic> data) => _applyAuthPayload(data);
+
   void _applyAuthPayload(Map<String, dynamic> data) {
     final access = data['access_token']?.toString() ?? '';
     if (access.isNotEmpty) token.value = access;
     final sessionRole = data['session_role']?.toString();
     if (sessionRole != null && sessionRole.isNotEmpty) {
       _storage.saveSessionRole(sessionRole);
+    }
+    final childId = data['session_child_id'];
+    if (childId != null) {
+      _storage.saveSessionChildId(
+          childId is int ? childId : int.tryParse('$childId'));
     }
     final u = data['user'];
     if (u is Map) {

@@ -8,7 +8,6 @@ import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/config/app_config.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/kid_decor.dart';
-import 'package:babygo_front/widgets/app_back_button.dart';
 
 class KidTomatoView extends StatefulWidget {
   @override
@@ -58,35 +57,17 @@ class _KidTomatoViewState extends State<KidTomatoView> {
                 snackPosition: SnackPosition.BOTTOM);
           }
         },
-        child: Scaffold(
-          backgroundColor: AppTokens.kidBg,
-          appBar: focusing
-              ? null
-              : AppBar(
-                  leading: const AppBackButton(
-                      kidStyle: true, fallback: '/kid/home'),
-                  title: const Text(
-                    '番茄专注',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w800, letterSpacing: 1),
-                  ),
-                  backgroundColor: AppTokens.kidPink,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  centerTitle: true,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.vertical(bottom: Radius.circular(24)),
-                  ),
-                ),
-          body: focusing
-              ? _buildFocusScreen()
-              : KidBackdrop(
-                  colors: [AppTokens.kidPink.withOpacity(0.2), AppTokens.kidBg],
-                  kidMode: true,
-                  child: _buildSetupScreen(),
-                ),
-        ),
+        child: focusing
+            ? Scaffold(
+                backgroundColor: AppTokens.kidBg,
+                body: _buildFocusScreen(),
+              )
+            : KidPageScaffold(
+                title: '番茄专注',
+                color: AppTokens.kidPink,
+                backFallback: '/kid/home',
+                body: _buildSetupScreen(),
+              ),
       );
     });
   }
@@ -165,7 +146,8 @@ class _KidTomatoViewState extends State<KidTomatoView> {
                   child: Text(
                     '计时结束前请坚持专注。如果需要提前结束，请让爸爸妈妈在家长端远程终止。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: Colors.white70, height: 1.4),
+                    style: TextStyle(
+                        fontSize: 13, color: Colors.white70, height: 1.4),
                   ),
                 ),
               ],

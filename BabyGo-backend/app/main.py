@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer
-from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release, assistant, upload
+from app.api import user, child, task, tomato, reward, promise, admin, habit, family, app_release, assistant, upload, bond, push, coach, coach_diy, goal, assistant_chat, evidence
 from app.db.session import engine, Base, SessionLocal
 from app.core.config import settings
 from app.middleware.auth import JWTBearer
@@ -16,8 +16,17 @@ from app.models import promise as _promise_model
 from app.models import tomato as _tomato_model
 from app.models import check_config as _check_config_model
 from app.models import habit as _habit_model
+from app.models import sms_code as _sms_code_model
 from app.models import assistant_memory as _assistant_memory_model
+from app.models import bond as _bond_model
+from app.models.bond import DeviceToken as _device_token_model
+from app.models import goal as _goal_model
 from app.db.migrate import ensure_runtime_schema
+from app.services.lan_discovery import start_lan_discovery
+from app.services.device_monitor import start_monitor
+
+start_lan_discovery()
+start_monitor()
 
 Base.metadata.create_all(bind=engine)
 ensure_runtime_schema(engine)
@@ -39,7 +48,7 @@ async def maintenance_gate(request: Request, call_next):
     path = request.url.path
     if request.method == "OPTIONS":
         return await call_next(request)
-    if path in ("/", "/health", "/api/user/login", "/api/user/register", "/api/user/refresh", "/api/app/version"):
+    if path in ("/", "/health", "/api/user/login", "/api/user/register", "/api/user/sms-code", "/api/user/refresh", "/api/app/version", "/api/app/download", "/ws/bond"):
         return await call_next(request)
     if path.startswith("/uploads"):
         return await call_next(request)
@@ -48,7 +57,7 @@ async def maintenance_gate(request: Request, call_next):
     # 管理员配置与登录相关：/api/user/me 仍走业务鉴权，但维护模式不拦登录刷新
     if path.startswith("/api/admin"):
         return await call_next(request)
-    if path in ("/api/user/login", "/api/user/register", "/api/user/refresh"):
+    if path in ("/api/user/login", "/api/user/register", "/api/user/sms-code", "/api/user/refresh"):
         return await call_next(request)
 
     db = SessionLocal()
@@ -80,6 +89,14 @@ app.include_router(habit.admin_router, dependencies=[Depends(jwt_bearer)])
 app.include_router(family.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(assistant.router, dependencies=[Depends(jwt_bearer)])
 app.include_router(upload.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(bond.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(coach.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(coach_diy.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(goal.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(evidence.router, dependencies=[Depends(jwt_bearer)])
+app.include_router(assistant_chat.router, dependencies=[Depends(jwt_bearer)])
+# WebSocket 自己校验 query 里的 token，不能套 HTTPBearer。
+app.include_router(push.router)
 
 # 本地打卡/头像预览目录（非生产对象存储）
 from app.api.upload import UPLOAD_DIR

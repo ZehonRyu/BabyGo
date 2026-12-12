@@ -43,14 +43,23 @@ class TaskController extends GetxController {
     }
   }
 
-  Future<void> fetchCheckRecords(dynamic childId) async {
+  /// 当前打卡主体：null 表示孩子模式，否则传 {'subject_type':'user'} 给自己记。
+  Map<String, dynamic>? checkSubject;
+
+  Future<void> fetchCheckRecords(dynamic childId, {Map<String, dynamic>? subject}) async {
     try {
-      final int id = childId is int
-          ? childId
-          : (childId is num ? childId.toInt() : int.parse(childId.toString()));
-      final List<dynamic> records = await _apiService.getCheckRecords(id);
+      final Map<String, dynamic>? useSubject = subject ?? checkSubject;
+      final List<dynamic> records;
+      if (useSubject != null) {
+        records = await _apiService.getCheckRecords(0, subject: useSubject);
+      } else {
+        final int id = childId is int
+            ? childId
+            : (childId is num ? childId.toInt() : int.parse(childId.toString()));
+        records = await _apiService.getCheckRecords(id);
+      }
       checkRecords.assignAll(records);
-      print('Fetched ${checkRecords.length} check records for child $id');
+      print('Fetched ${checkRecords.length} check records');
     } catch (e) {
       print('Fetch check records error: $e');
       Get.snackbar('错误', '加载打卡记录失败: $e', snackPosition: SnackPosition.BOTTOM);
@@ -60,7 +69,7 @@ class TaskController extends GetxController {
   Future<bool> createCheckRecord(Map<String, dynamic> data) async {
     try {
       final response = await _apiService.createCheckRecord(data);
-      await fetchCheckRecords(data['child_id']);
+      await fetchCheckRecords(data['child_id'] ?? 0, subject: checkSubject);
       // 打卡后刷新儿童列表（fetchChildren 内部会按需同步 selectedChild，勿再二次 selectChild）
       try {
         final childController = Get.find<ChildController>();

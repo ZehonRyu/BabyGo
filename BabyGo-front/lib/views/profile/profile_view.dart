@@ -95,7 +95,7 @@ class _ProfileViewState extends State<ProfileView> {
                 Divider(height: 1),
                 ListTile(
                   leading: Icon(Icons.visibility, color: AppTokens.primary),
-                  title: Text('今日督导'),
+                  title: Text('今日进展'),
                   trailing: Icon(Icons.arrow_forward_ios, size: 16),
                   onTap: () => Get.toNamed('/family/supervise'),
                 ),

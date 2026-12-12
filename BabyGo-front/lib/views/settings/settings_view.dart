@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 import 'package:babygo_front/config/app_config.dart';
 import 'package:babygo_front/config/app_version.dart';
 import 'package:babygo_front/controllers/user_controller.dart';
+import 'package:babygo_front/services/api_service.dart';
 import 'package:babygo_front/services/update_service.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
 import 'package:babygo_front/widgets/app_back_button.dart';
@@ -30,6 +32,141 @@ class _SettingsViewState extends State<SettingsView> {
     );
     _kidLock = _storage.getKidExitLockEnabled();
     _bootstrap();
+  }
+
+  /// AI 自检结果：null 未测，否则是后端 /assistant/ping 的原话。
+  Map<String, dynamic>? _aiState;
+  bool _aiChecking = false;
+  bool _aiOpen = false;
+
+  Future<void> _checkAi() async {
+    setState(() {
+      _aiChecking = true;
+      _aiError = null;
+    });
+    try {
+      final data = await Get.find<ApiService>().assistantPing();
+      if (mounted) setState(() => _aiState = data);
+    } catch (e) {
+      if (mounted) setState(() => _aiError = ApiService.serverMessage(e) ?? '连不上后端');
+    } finally {
+      if (mounted) setState(() => _aiChecking = false);
+    }
+  }
+
+  String? _aiError;
+
+  /// 把 AI 状态摊开给用户看：配没配、模型名、延迟、最后一条错误。
+  /// 以前这些只写在后端日志里，配错了界面照常出草案，只是全部走了规则。
+  Widget _aiCard() {
+    final state = _aiState;
+    final ok = state != null && state['ok'] == true;
+    final configured = state?['configured'] == true;
+    final color = state == null
+        ? Colors.grey
+        : (ok ? AppTokens.success : AppTokens.danger);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  state == null
+                      ? Icons.help_outline
+                      : (ok ? Icons.check_circle : Icons.error_outline),
+                  size: 20,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    state == null
+                        ? '还没检查过'
+                        : (ok
+                            ? '模型可用 · ${_latency(state)}'
+                            : (configured ? '模型调不通' : '没有配置模型')),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: color,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _aiChecking ? null : _checkAi,
+                  child: Text(_aiChecking ? '检查中…' : '检查一下',
+                      style: const TextStyle(fontSize: 12.5)),
+                ),
+              ],
+            ),
+            if (state != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${state['model'] ?? ''} · ${state['base_url'] ?? ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 11, color: AppTokens.textSecondary),
+              ),
+            ],
+            if ((state?['error'] ?? _aiError ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                (state?['error'] ?? _aiError).toString(),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: AppTokens.danger),
+              ),
+            ],
+            if (!ok) ...[
+              const SizedBox(height: 6),
+              InkWell(
+                onTap: () => setState(() => _aiOpen = !_aiOpen),
+                child: Row(
+                  children: [
+                    Text(
+                      _aiOpen ? '收起说明' : '怎么配？',
+                      style: const TextStyle(
+                          fontSize: 11.5, color: AppTokens.primary),
+                    ),
+                    Icon(
+                      _aiOpen
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 16,
+                      color: AppTokens.primary,
+                    ),
+                  ],
+                ),
+              ),
+              if (_aiOpen)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    '模型只是在服务端调用，前端不保存任何 key。'
+                    '在服务器 .env 里填 AI_BASE_URL / AI_API_KEY / AI_MODEL 三项，'
+                    'AI_API_STYLE 留 auto 就能同时兼容 /v1/chat/completions 和 /v1/messages。'
+                    '没配也能用，但只会给出规则拼出来的草案。',
+                    style: TextStyle(
+                        fontSize: 11,
+                        height: 1.6,
+                        color: AppTokens.textSecondary),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _latency(Map<String, dynamic> s) {
+    final ms = s['latency_ms'];
+    if (ms is num) return '${(ms / 1000).toStringAsFixed(1)} 秒';
+    return '可用';
   }
 
   Future<void> _bootstrap() async {
@@ -72,7 +209,11 @@ class _SettingsViewState extends State<SettingsView> {
                       SwitchListTile(
                         secondary: const Icon(Icons.child_care),
                         title: const Text('儿童退出需要家长密码'),
-                        subtitle: const Text('开启后，孩子不能随意退回家长端或退出登录'),
+                        subtitle: Text(
+                          _kidLock
+                              ? '开启中：没密码退不出去，退出即回到家长空间'
+                              : '关闭中：孩子可以自己退出，但会退出登录，需重新登录才能进来',
+                        ),
                         value: _kidLock,
                         onChanged: (v) {
                           setState(() => _kidLock = v);
@@ -114,6 +255,9 @@ class _SettingsViewState extends State<SettingsView> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 16),
+                _section('小星（AI）'),
+                _aiCard(),
                 const SizedBox(height: 16),
                 _section('软件更新'),
                 Card(
@@ -158,11 +302,25 @@ class _SettingsViewState extends State<SettingsView> {
                         const SizedBox(height: 8),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          child: FilledButton.icon(
-                            onPressed: () => _update.installOrOpen(remote),
-                            icon: const Icon(Icons.system_update_alt),
-                            label: const Text('下载更新包'),
-                          ),
+                          child: Obx(() {
+                            final downloading = _update.downloading.value;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (downloading) ...[
+                                  LinearProgressIndicator(
+                                    value: _update.progress.value <= 0 ? null : _update.progress.value,
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                FilledButton.icon(
+                                  onPressed: downloading ? null : () => _update.downloadAndInstall(remote),
+                                  icon: const Icon(Icons.system_update_alt),
+                                  label: Text(downloading ? '正在下载更新' : '立即更新'),
+                                ),
+                              ],
+                            );
+                          }),
                         ),
                       ],
                     ],

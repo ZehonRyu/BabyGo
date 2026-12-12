@@ -13,7 +13,6 @@ import re
 import time
 from typing import Any, Optional
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -217,33 +216,19 @@ def _context_prompt(ctx: dict) -> str:
 
 
 async def _call_llm(context_text: str, user_text: str) -> Optional[str]:
-    if not settings.AI_API_KEY:
-        return None
-    url = settings.AI_BASE_URL.rstrip("/") + "/v1/messages"
-    headers = {
-        "content-type": "application/json",
-        "x-api-key": settings.AI_API_KEY,
-        "authorization": f"Bearer {settings.AI_API_KEY}",
-        "anthropic-version": "2023-06-01",
-    }
-    payload = {
-        "model": settings.AI_MODEL,
-        "max_tokens": 600,
-        "temperature": 0.1,
-        "system": SYSTEM_PROMPT,
-        "messages": [
-            {"role": "user", "content": f"{context_text}\n\n用户说：{user_text}"},
-        ],
-    }
-    async with httpx.AsyncClient(timeout=settings.AI_TIMEOUT_SECONDS) as client:
-        resp = await client.post(url, json=payload, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
+    """把一句话交给模型。协议自适应、失败抛异常，由调用方降级。
 
-    # 兼容带 thinking block 的返回，只取正文
-    parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
-    text = "".join(parts).strip()
-    return text or None
+    以前这里写死了 `/v1/messages`，配上 OpenAI 兼容的中转就整条链路 404，
+    而且被 try/except 吞掉，表现成「AI 一直没反应」。统一收到 services/llm。
+    """
+    from app.services.llm import chat
+
+    return await chat(
+        SYSTEM_PROMPT,
+        f"{context_text}\n\n用户说：{user_text}",
+        max_tokens=600,
+        temperature=0.1,
+    )
 
 
 def _extract_json(text: Optional[str]) -> Optional[dict]:

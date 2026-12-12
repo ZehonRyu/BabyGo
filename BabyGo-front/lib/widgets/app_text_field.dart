@@ -31,6 +31,9 @@ class AppTextField extends StatefulWidget {
   final bool showClear;
   final bool required;
 
+  /// 右侧自定义内容（例如「获取验证码」按钮）。传入后不再显示清空按钮。
+  final Widget? suffix;
+
   /// 儿童模式下使用更圆润的样式。
   final bool kidStyle;
   final Color? accentColor;
@@ -56,6 +59,7 @@ class AppTextField extends StatefulWidget {
     this.focusNode,
     this.showClear = true,
     this.required = false,
+    this.suffix,
     this.kidStyle = false,
     this.accentColor,
   });
@@ -120,7 +124,9 @@ class _AppTextFieldState extends State<AppTextField> {
     final multiline = !widget.obscureText && widget.maxLines > 1;
 
     Widget? suffix;
-    if (widget.obscureText) {
+    if (widget.suffix != null) {
+      suffix = widget.suffix;
+    } else if (widget.obscureText) {
       suffix = IconButton(
         tooltip: _obscure ? '显示密码' : '隐藏密码',
         splashRadius: 22,

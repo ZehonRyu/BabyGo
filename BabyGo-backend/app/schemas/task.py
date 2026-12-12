@@ -4,6 +4,8 @@ from datetime import datetime
 
 class TaskConfigCreate(BaseModel):
     child_id: Optional[int] = None
+    subject_type: Optional[str] = None
+    subject_id: Optional[int] = None
     task_name: str = Field(..., min_length=1, max_length=100)
     task_type: Optional[str] = "check"
     cycle_type: Optional[str] = "daily"
@@ -31,6 +33,8 @@ class TaskConfigResponse(BaseModel):
     id: int
     parent_id: int
     child_id: Optional[int]
+    subject_type: str = "child"
+    subject_id: Optional[int] = None
     task_name: str
     task_type: str
     cycle_type: str
@@ -44,7 +48,9 @@ class TaskConfigResponse(BaseModel):
         from_attributes = True
 
 class DailyCheckRecordCreate(BaseModel):
-    child_id: int
+    child_id: Optional[int] = None
+    subject_type: Optional[str] = None
+    subject_id: Optional[int] = None
     task_id: Optional[int] = None
     check_type: str = Field(..., min_length=1, max_length=30)
     content: Optional[str] = None
@@ -52,7 +58,9 @@ class DailyCheckRecordCreate(BaseModel):
 
 class DailyCheckRecordResponse(BaseModel):
     id: int
-    child_id: int
+    child_id: Optional[int] = None
+    subject_type: str = "child"
+    subject_id: Optional[int] = None
     task_id: Optional[int]
     check_type: str
     content: Optional[str]
@@ -63,6 +71,20 @@ class DailyCheckRecordResponse(BaseModel):
     pending_score: float = 0
     parent_comment: Optional[str] = None
     is_synced: bool
+    # 证据打卡字段；老记录用默认值
+    evidence_kind: Optional[str] = None
+    goal_id: Optional[int] = None
+    commitment_id: Optional[int] = None
+    promise_text: Optional[str] = None
+    supervisor_type: Optional[str] = None
+    supervisor_id: Optional[int] = None
+    ai_status: str = "none"
+    ai_confidence: float = 0
+    ai_reason: Optional[str] = None
+    reward_kind: str = "none"
+    auto_reward: bool = False
+    reviewer_id: Optional[int] = None
+    reviewed_at: Optional[datetime] = None
     created_at: datetime
     
     class Config:

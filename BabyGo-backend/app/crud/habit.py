@@ -15,17 +15,17 @@ DEFAULT_SYSTEM_CONFIGS = [
     ("default_check_rewards", json.dumps({
         "homework": 5, "snack": 2, "mood": 3, "companion": 4
     }, ensure_ascii=False), "新家长默认打卡奖励星星"),
-    ("max_children_per_parent", "5", "每个家长最多可创建儿童数"),
+    ("max_children_per_parent", "2", "每个家长最多可创建儿童数（硬上限 2）"),
     ("maintenance_mode", "false", "维护模式开关 true/false"),
     ("maintenance_message", "系统维护中，请稍后再试", "维护提示文案"),
     ("kid_fallback_encouragement", "你真棒，继续加油！", "无家长鼓励语时的默认文案"),
     ("platform_announcement", "", "家长端/儿童端顶部公告（可空）"),
-    ("app_latest_version", "1.1.0", "客户端最新版本号"),
-    ("app_latest_build", "2", "客户端最新 build 号"),
+    ("app_latest_version", "1.2.0", "客户端最新版本号"),
+    ("app_latest_build", "3", "客户端最新 build 号"),
     ("app_min_supported_build", "1", "低于此 build 强制更新"),
     ("app_force_update", "false", "是否强制更新"),
     ("app_apk_url", "", "APK 下载地址（局域网或公网 URL）"),
-    ("app_release_notes", "交互优化、儿童退出保护、体积压缩与设置页", "更新说明"),
+    ("app_release_notes", "小星权限与专注流、打卡补齐、自动更新", "更新说明"),
 ]
 
 

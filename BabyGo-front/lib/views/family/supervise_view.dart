@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/services/goal_service.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
 import 'package:babygo_front/widgets/app_form_sheet.dart';
 import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/relation_ui.dart';
 
 class SuperviseView extends StatefulWidget {
   @override
@@ -16,9 +17,11 @@ class SuperviseView extends StatefulWidget {
 
 class _SuperviseViewState extends State<SuperviseView> {
   final ApiService _api = Get.find();
+  final GoalService _goalApi = Get.find();
   final ChildController _childController = Get.find();
   bool _loading = true;
   Map<String, dynamic>? _data;
+  List<dynamic> _evidencePending = const [];
 
   @override
   void initState() {
@@ -30,14 +33,17 @@ class _SuperviseViewState extends State<SuperviseView> {
     setState(() => _loading = true);
     try {
       final data = await _api.getTodaySupervise();
-      setState(() {
-        _data = data;
-        _loading = false;
-      });
+      if (!mounted) return;
+      setState(() => _data = data);
     } catch (e) {
-      setState(() => _loading = false);
-      Get.snackbar('错误', '加载督导看板失败', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar('错误', '加载今日进展失败', snackPosition: SnackPosition.BOTTOM);
     }
+    try {
+      final evidence = await _api.getPendingEvidence();
+      if (!mounted) return;
+      setState(() => _evidencePending = evidence);
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _review(int recordId, String action, {String? comment}) async {
@@ -49,6 +55,89 @@ class _SuperviseViewState extends State<SuperviseView> {
       await _load();
     } catch (e) {
       Get.snackbar('错误', '操作失败', snackPosition: SnackPosition.BOTTOM);
+    }
+  }
+
+  Future<void> _openAutoRewardSheet(int childId) async {
+    if (childId <= 0) return;
+    List<dynamic> goals = const [];
+    try {
+      final data = await _goalApi.list(
+          subjectType: 'child', subjectId: childId);
+      final items = data['items'];
+      goals = items is List
+          ? items
+              .where((g) => Safe.str((g as Map)['status']) == 'active')
+              .toList()
+          : const [];
+    } catch (_) {}
+
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('AI 自动发星',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('只对拍照证据生效；AI 判「做到」且置信度足够才发。时间币仍要真人发。',
+                  style: TextStyle(fontSize: 12, color: AppTokens.textSecondary)),
+              const SizedBox(height: 10),
+              if (goals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: Text('还没有进行中的目标')),
+                )
+              else
+                ...goals.map((raw) {
+                  final goal = Map<String, dynamic>.from(raw as Map);
+                  final id = Safe.asInt(goal['id'], -1);
+                  var enabled = goal['ai_auto_reward'] == true;
+                  return StatefulBuilder(
+                    builder: (sheetCtx, setLocal) => SwitchListTile(
+                      title: Text(Safe.str(goal['title'], '目标'),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('做到发 ${Safe.asInt(goal['reward_score'])} 星'),
+                      value: enabled,
+                      activeColor: RelationPalette.child,
+                      onChanged: (v) async {
+                        setLocal(() => enabled = v);
+                        try {
+                          await _api.setEvidenceAutoReward('goal', id, v);
+                          Get.snackbar('已保存', v ? 'AI 可以自动发星了' : '已改回人工审核',
+                              snackPosition: SnackPosition.BOTTOM);
+                        } catch (_) {
+                          setLocal(() => enabled = !v);
+                          Get.snackbar('没保存上', '稍后再试',
+                              snackPosition: SnackPosition.BOTTOM);
+                        }
+                      },
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reviewEvidence(int recordId, String action) async {
+    if (recordId < 0) return;
+    try {
+      await _api.reviewEvidence(recordId, action,
+          comment: action == 'approve' ? '看到了，做到了' : '证据不够清楚');
+      Get.snackbar('完成', action == 'approve' ? '已通过并发星' : '已拒绝',
+          snackPosition: SnackPosition.BOTTOM);
+      await _childController.fetchChildren();
+      await _load();
+    } catch (e) {
+      Get.snackbar('错误', '审核失败', snackPosition: SnackPosition.BOTTOM);
     }
   }
 
@@ -167,11 +256,9 @@ class _SuperviseViewState extends State<SuperviseView> {
       ((_data?['boards'] as List?) ?? []).map((e) => Safe.mapOf(e)),
     );
     return Scaffold(
-      appBar: AppBar(
-        leading: const AppBackButton(),
-        title: Text('今日督导'),
-        backgroundColor: Color(0xFF667eea),
-        actions: [IconButton(icon: Icon(Icons.refresh), onPressed: _load)],
+      appBar: RelationAppBar(
+        title: '今日进展',
+        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
       ),
       body: _loading
           ? Center(child: CircularProgressIndicator())
@@ -179,10 +266,12 @@ class _SuperviseViewState extends State<SuperviseView> {
               ? Center(child: Text('还没有儿童，先去添加档案吧', style: TextStyle(color: Colors.grey)))
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView.builder(
-                    padding: EdgeInsets.all(16),
-                    itemCount: boards.length,
-                    itemBuilder: (context, index) => _boardCard(boards[index]),
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (_evidencePending.isNotEmpty) _evidenceSection(),
+                      ...boards.map(_boardCard),
+                    ],
                   ),
                 ),
     );
@@ -201,20 +290,19 @@ class _SuperviseViewState extends State<SuperviseView> {
     final progress = Safe.asInt(plan['goal_progress']);
     final todayTotal = Safe.asInt(plan['today_total']);
 
-    return Card(
-      margin: EdgeInsets.only(bottom: 16),
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: RelationCard(
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: Color(0xFFf093fb),
-                  child: Text(Safe.initial(child), style: TextStyle(color: Colors.white)),
+                  backgroundColor: RelationPalette.child.withValues(alpha: 0.12),
+                  child: Text(Safe.initial(child),
+                      style: const TextStyle(color: RelationPalette.child)),
                 ),
                 SizedBox(width: 12),
                 Expanded(
@@ -229,7 +317,11 @@ class _SuperviseViewState extends State<SuperviseView> {
                     ],
                   ),
                 ),
-                TextButton(onPressed: () => _adjustScore(child), child: Text('调星')),
+                TextButton(
+                  onPressed: () => _openAutoRewardSheet(Safe.asInt(child['id'], -1)),
+                  child: const Text('AI 自动发星', style: TextStyle(fontSize: 12)),
+                ),
+                TextButton(onPressed: () => _adjustScore(child), child: const Text('调星')),
               ],
             ),
             SizedBox(height: 12),
@@ -241,7 +333,7 @@ class _SuperviseViewState extends State<SuperviseView> {
                 value: goal > 0 ? (progress / goal).clamp(0.0, 1.0) : 0,
                 minHeight: 8,
                 backgroundColor: Colors.grey[200],
-                color: Color(0xFF667eea),
+                color: RelationPalette.child,
               ),
             ),
             if (pending.isNotEmpty) ...[
@@ -262,6 +354,111 @@ class _SuperviseViewState extends State<SuperviseView> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _evidenceSection() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: RelationCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.photo_camera_outlined,
+                    size: 18, color: RelationPalette.child),
+                const SizedBox(width: 8),
+                Text('照片证据待审 (${_evidencePending.length})',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ..._evidencePending
+                .map((raw) => _evidenceTile(Map<String, dynamic>.from(raw as Map))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _evidenceTile(Map<String, dynamic> r) {
+    final images = List<dynamic>.from(
+      r['image_urls'] is List ? r['image_urls'] : const [],
+    );
+    final ai = Safe.str(r['ai_status'], 'none');
+    final aiWord = ai == 'pass'
+        ? 'AI：做到'
+        : ai == 'fail'
+            ? 'AI：没做到'
+            : 'AI：不确定';
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: RelationPalette.child.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (images.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(Safe.str(images.first),
+                      width: 56, height: 56, fit: BoxFit.cover),
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$aiWord · 待发 ${Safe.asDouble(r['pending_score'])} 星',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (Safe.str(r['promise_text']).isNotEmpty)
+                      Text(Safe.str(r['promise_text']),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 11.5, color: AppTokens.textSecondary)),
+                    if (Safe.str(r['ai_reason']).isNotEmpty)
+                      Text(Safe.str(r['ai_reason']),
+                          style: const TextStyle(
+                              fontSize: 11.5, color: AppTokens.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () =>
+                      _reviewEvidence(Safe.asInt(r['id'], -1), 'reject'),
+                  child: const Text('没做到'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () =>
+                      _reviewEvidence(Safe.asInt(r['id'], -1), 'approve'),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: RelationPalette.child),
+                  child: const Text('做到了'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -309,7 +506,7 @@ class _SuperviseViewState extends State<SuperviseView> {
               Expanded(
                 child: ElevatedButton(
                   onPressed: () => _review(Safe.asInt(r['id'], -1), 'approve', comment: '真棒！'),
-                  style: ElevatedButton.styleFrom(backgroundColor: Color(0xFF667eea)),
+                  style: ElevatedButton.styleFrom(backgroundColor: RelationPalette.child),
                   child: Text('通过'),
                 ),
               ),

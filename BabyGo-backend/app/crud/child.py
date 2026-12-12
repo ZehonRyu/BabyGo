@@ -47,8 +47,13 @@ def delete_child(db: Session, child_id: int, parent_id: int) -> bool:
 def update_child_score(db: Session, child_id: int, score_change: float) -> bool:
     db_child = get_child_by_id(db, child_id)
     if db_child:
-        db_child.available_score = max(0, db_child.available_score + score_change)
-        db_child.total_score = db_child.total_score + score_change
+        # 与 crud/reward.py 保持一致：Numeric 列读出来是 Decimal，
+        # 不先归一化成 float 就会 TypeError（审核/结算整笔回滚）；
+        # total_score 是「累计获得」，扣分不该动它。
+        delta = float(score_change or 0)
+        db_child.available_score = max(0.0, float(db_child.available_score or 0) + delta)
+        if delta > 0:
+            db_child.total_score = float(db_child.total_score or 0) + delta
         db.commit()
         db.refresh(db_child)
         return True

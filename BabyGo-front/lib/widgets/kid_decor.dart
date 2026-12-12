@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/app_back_button.dart';
 
@@ -183,13 +184,20 @@ class _PressableCardState extends State<PressableCard> {
   }
 }
 
-/// 儿童端内页统一骨架：圆角顶栏 + 星空背景。
+/// 儿童端内页统一骨架：浮动圆角顶栏 + 星空背景。
+///
+/// 顶栏用 ClipRRect 真正裁切；圆角镂空处透明，能看到下方背景，以及滚动时
+/// 从顶栏底下钻上来的正文。不用 Scaffold.appBar（槽位是矩形，镂空会被
+/// scaffold 底色填成米色/白色楔形）。
 class KidPageScaffold extends StatelessWidget {
   final String title;
   final Color color;
   final Widget body;
   final List<Widget>? actions;
   final bool automaticallyImplyLeading;
+
+  /// 传给 [AppBackButton.fallback]，例如番茄页回到 `/kid/home`。
+  final String? backFallback;
 
   const KidPageScaffold({
     super.key,
@@ -198,34 +206,142 @@ class KidPageScaffold extends StatelessWidget {
     required this.body,
     this.actions,
     this.automaticallyImplyLeading = true,
+    this.backFallback,
   });
+
+  static const BorderRadius topBarRadius =
+      BorderRadius.vertical(bottom: Radius.circular(24));
+
+  /// 把顶栏高度塞进滚动内容的 padding，让正文能滚到顶栏下面。
+  static Widget scrollBodyUnderHeader({
+    required double topInset,
+    required Widget body,
+  }) {
+    if (body is SingleChildScrollView) {
+      final EdgeInsetsGeometry merged =
+          (body.padding ?? EdgeInsets.zero).add(EdgeInsets.only(top: topInset));
+      return SingleChildScrollView(
+        key: body.key,
+        controller: body.controller,
+        scrollDirection: body.scrollDirection,
+        reverse: body.reverse,
+        primary: body.primary,
+        physics: body.physics,
+        dragStartBehavior: body.dragStartBehavior,
+        clipBehavior: body.clipBehavior,
+        restorationId: body.restorationId,
+        keyboardDismissBehavior: body.keyboardDismissBehavior,
+        padding: merged,
+        child: body.child,
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.only(top: topInset),
+      child: body,
+    );
+  }
+
+  /// 浮动、真正裁切的彩色顶栏；镂空透明。
+  static Widget floatingHeader({
+    required BuildContext context,
+    required Color color,
+    required String title,
+    List<Widget>? actions,
+    bool automaticallyImplyLeading = true,
+    String? backFallback,
+    BorderRadius borderRadius = topBarRadius,
+  }) {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final trailing = (actions == null || actions.isEmpty)
+        ? null
+        : Row(mainAxisSize: MainAxisSize.min, children: actions);
+    return ClipRRect(
+      borderRadius: borderRadius,
+      clipBehavior: Clip.antiAlias,
+      child: ColoredBox(
+        color: color,
+        child: SizedBox(
+          height: topPadding + kToolbarHeight,
+          child: Padding(
+            padding: EdgeInsets.only(top: topPadding),
+            child: IconTheme(
+              data: const IconThemeData(color: Colors.white),
+              child: DefaultTextStyle(
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                  fontSize: 20,
+                ),
+                child: NavigationToolbar(
+                  leading: automaticallyImplyLeading
+                      ? SizedBox(
+                          width: kToolbarHeight,
+                          child: AppBackButton(
+                            kidStyle: true,
+                            fallback: backFallback,
+                          ),
+                        )
+                      : null,
+                  middle: Text(title),
+                  centerMiddle: true,
+                  trailing: trailing,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTokens.kidBg,
-      appBar: AppBar(
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1),
-        ),
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        automaticallyImplyLeading: false,
-        leading: automaticallyImplyLeading
-            ? const AppBackButton(kidStyle: true)
-            : null,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-        ),
-        actions: actions,
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final headerHeight = topPadding + kToolbarHeight;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
       ),
-      body: KidBackdrop(
-        colors: [color.withOpacity(0.16), AppTokens.kidBg],
-        kidMode: true,
-        child: body,
+      child: Scaffold(
+        // 底色与儿童页背景一致；真正露在圆角镂空里的是上层 KidBackdrop/正文。
+        // 顶栏本身不占用 Scaffold.appBar 槽位，所以不会出现矩形底色楔形。
+        backgroundColor: AppTokens.kidBg,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            KidBackdrop(
+              // 不透明渐变：半透明色会透出路由白底，圆角镂空里看起来像「白楔形」。
+              colors: [
+                Color.alphaBlend(color.withOpacity(0.18), AppTokens.kidBg),
+                AppTokens.kidBg,
+              ],
+              kidMode: true,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: scrollBodyUnderHeader(
+                  topInset: headerHeight,
+                  body: body,
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: floatingHeader(
+                context: context,
+                color: color,
+                title: title,
+                actions: actions,
+                automaticallyImplyLeading: automaticallyImplyLeading,
+                backFallback: backFallback,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

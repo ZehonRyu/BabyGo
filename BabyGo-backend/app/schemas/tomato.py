@@ -3,7 +3,9 @@ from typing import Optional
 from datetime import datetime
 
 class TomatoFocusCreate(BaseModel):
-    child_id: int
+    child_id: Optional[int] = None
+    subject_type: Optional[str] = None
+    subject_id: Optional[int] = None
     task_id: Optional[int] = None
     plan_duration_minutes: int = Field(..., ge=5, le=120)
     device_type: str = Field(..., min_length=1, max_length=20)
@@ -16,7 +18,9 @@ class TomatoFocusUpdate(BaseModel):
 
 class TomatoFocusResponse(BaseModel):
     id: int
-    child_id: int
+    child_id: Optional[int] = None
+    subject_type: str = "child"
+    subject_id: Optional[int] = None
     task_id: Optional[int]
     start_time: datetime
     plan_end_time: datetime

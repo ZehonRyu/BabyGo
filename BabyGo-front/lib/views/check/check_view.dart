@@ -1,58 +1,137 @@
 import 'package:flutter/material.dart';
-import 'package:babygo_front/widgets/app_back_button.dart';
-import 'package:get/get.dart';
-import 'package:babygo_front/controllers/task_controller.dart';
+import 'package:babygo_front/controllers/bond_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/controllers/task_controller.dart';
+import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/services/goal_service.dart';
+import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/safe.dart';
-import 'package:babygo_front/widgets/child_dropdown.dart';
-import 'package:babygo_front/theme/app_theme.dart';
+import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:babygo_front/widgets/app_form_sheet.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
+import 'package:babygo_front/widgets/child_dropdown.dart';
+import 'package:babygo_front/widgets/relation_ui.dart';
+import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:babygo_front/services/api_service.dart';
 
+/// 日常打卡：删掉四类固定项，只留「证据打卡」。
+///
+/// 能靠番茄钟确认的回番茄钟；这里只处理「需要拿照片/自拍证明」的事。
+/// AI 给判定，有监督者时由真人最终拍板（监督者也可按目标/约定授权 AI 自动发星）。
 class CheckView extends StatefulWidget {
+  const CheckView({super.key});
+
   @override
-  _CheckViewState createState() => _CheckViewState();
+  State<CheckView> createState() => _CheckViewState();
 }
 
 class _CheckViewState extends State<CheckView> {
+  final ApiService _api = Get.find();
+  final GoalService _goalApi = Get.find();
   final TaskController _taskController = Get.find();
   final ChildController _childController = Get.find();
-  final TextEditingController _contentController = TextEditingController();
+  final BondController _bond = Get.find();
+  final TextEditingController _noteController = TextEditingController();
+
+  bool _forSelf = true;
+  List<dynamic> _goals = const [];
+  List<dynamic> _commitments = const [];
+  int? _goalId;
+  int? _commitmentId;
   late Worker _childListener;
+
+  Map<String, dynamic> get _subject {
+    if (_forSelf) return const {'subject_type': 'user'};
+    final id = Safe.asInt(
+      _childController.selectedChild['id'] ??
+          (_childController.children.isNotEmpty
+              ? _childController.children[0]['id']
+              : null),
+      -1,
+    );
+    return {'subject_type': 'child', 'subject_id': id};
+  }
 
   @override
   void initState() {
     super.initState();
-    _taskController.fetchCheckRewardConfigs();
-    _childListener = ever(_childController.selectedChild, (_) => _loadCheckRecords());
-    _initData();
+    final args = Get.arguments;
+    if (args is Map) {
+      _forSelf = Safe.str(args['subject_type'], 'user') != 'child';
+      _goalId = args['goal_id'] == null ? null : Safe.asInt(args['goal_id'], -1);
+      if (_goalId != null && _goalId! < 0) _goalId = null;
+    }
+    _childListener = ever(_childController.selectedChild, (_) {
+      if (!_forSelf) _loadAll();
+    });
+    _init();
   }
 
-  Future<void> _initData() async {
+  Future<void> _init() async {
     if (_childController.children.isEmpty) {
-      await _childController.fetchChildren();
+      try {
+        await _childController.fetchChildren();
+      } catch (_) {}
     }
-    _loadCheckRecords();
+    _loadAll();
   }
 
-  void _loadCheckRecords() {
-    final id = Safe.asInt(
-      _childController.selectedChild['id'] ??
-          (_childController.children.isNotEmpty ? _childController.children[0]['id'] : null),
-      -1,
-    );
-    if (id >= 0) {
-      _taskController.fetchCheckRecords(id);
+  Future<void> _loadAll() async {
+    await Future.wait([_loadGoals(), _loadCommitments()]);
+    _loadRecords();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadGoals() async {
+    try {
+      final subject = _subject;
+      final rawId = Safe.asInt(subject['subject_id'], -1);
+      final data = await _goalApi.list(
+        subjectType: Safe.str(subject['subject_type'], 'user'),
+        subjectId: rawId > 0 ? rawId : null,
+      );
+      final items = data['items'];
+      var goals = items is List
+          ? items.where((g) => Safe.str((g as Map)['status']) == 'active').toList()
+          : <dynamic>[];
+      if (_goalId != null && !goals.any((g) => Safe.asInt((g as Map)['id'], -1) == _goalId)) {
+        _goalId = null;
+      }
+      _goals = goals;
+    } catch (_) {
+      _goals = const [];
     }
+  }
+
+  Future<void> _loadCommitments() async {
+    try {
+      if (_bond.bonds.isEmpty) await _bond.refreshBonds();
+      _commitments = _bond.commitments
+          .where((c) => Safe.str((c as Map)['status']) == 'active')
+          .toList();
+      if (_commitmentId != null &&
+          !_commitments.any((c) => Safe.asInt((c as Map)['id'], -1) == _commitmentId)) {
+        _commitmentId = null;
+      }
+    } catch (_) {
+      _commitments = const [];
+    }
+  }
+
+  void _loadRecords() {
+    final subject = _subject;
+    _taskController.checkSubject = subject;
+    _taskController.fetchCheckRecords(
+      Safe.asInt(subject['subject_id'], 0) > 0 ? subject['subject_id'] : 0,
+      subject: subject,
+    );
   }
 
   @override
   void dispose() {
     _childListener.dispose();
-    _contentController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -61,350 +140,500 @@ class _CheckViewState extends State<CheckView> {
     return Scaffold(
       appBar: AppBar(
         leading: const AppBackButton(),
-        title: Text('日常打卡'),
+        title: const Text('日常打卡'),
         backgroundColor: AppTokens.primary,
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Card(
-              elevation: 4,
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Text('选择儿童', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    SizedBox(height: 10),
-                    ChildDropdown(
-                      controller: _childController,
-                      onChanged: (_) => _loadCheckRecords(),
-                    ),
-                  ],
-                ),
-              ),
+            _subjectCard(),
+            const SizedBox(height: 16),
+            _evidenceCard(),
+            const SizedBox(height: 20),
+            Row(
+              children: const [
+                Text('最近打卡',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ],
             ),
-            SizedBox(height: 20),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: NeverScrollableScrollPhysics(),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 1.5,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-              ),
-              itemCount: _checkTypes.length,
-              itemBuilder: (context, index) {
-                final type = _checkTypes[index];
-                return Card(
-                  elevation: 3,
-                  child: InkWell(
-                    onTap: () => _createCheckRecord(type['type'] as String),
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(type['icon'] as IconData, size: 32, color: type['color'] as Color),
-                          SizedBox(height: 8),
-                          Text(type['label'] as String, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            SizedBox(height: 20),
-            Text('最近打卡记录', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            SizedBox(height: 10),
-            Obx(() {
-              if (_taskController.checkRecords.isEmpty) {
-                return Center(child: Text('暂无打卡记录', style: TextStyle(color: Colors.grey[500])));
-              }
-              return ListView.builder(
-                shrinkWrap: true,
-                physics: NeverScrollableScrollPhysics(),
-                itemCount: _taskController.checkRecords.length,
-                itemBuilder: (context, index) {
-                  final record = Safe.mapOf(_taskController.checkRecords[index]);
-                  final type = Safe.str(record['check_type']);
-                  final score = Safe.asDouble(record['score_change']);
-                  final pending = Safe.asDouble(record['pending_score']);
-                  final review = Safe.asInt(record['review_status']);
-                  String trailing;
-                  Color trailingColor;
-                  if (review == 1) {
-                    trailing = '待审 +$pending';
-                    trailingColor = Colors.orange;
-                  } else if (score > 0) {
-                    trailing = '+$score';
-                    trailingColor = Colors.green;
-                  } else if (review == 3) {
-                    trailing = '已拒绝';
-                    trailingColor = Colors.red;
-                  } else {
-                    trailing = '$score';
-                    trailingColor = Colors.grey;
-                  }
-                  return Card(
-                    margin: EdgeInsets.symmetric(vertical: 5),
-                    child: ListTile(
-                      leading: Icon(_getCheckIcon(type), color: _getCheckColor(type)),
-                      title: Text(_getCheckTypeName(type)),
-                      subtitle: Text(
-                        [
-                          if (Safe.str(record['content']).isNotEmpty) Safe.str(record['content']),
-                          DateUtil.formatDateTime(record['check_time']),
-                        ].join('\n'),
-                      ),
-                      trailing: Text(trailing, style: TextStyle(color: trailingColor, fontWeight: FontWeight.w600)),
-                    ),
-                  );
-                },
-              );
-            }),
+            const SizedBox(height: 10),
+            _records(),
           ],
         ),
       ),
     );
   }
 
-  final List<Map<String, dynamic>> _checkTypes = [
-    {'type': 'homework', 'label': '作业专注', 'icon': Icons.book, 'color': AppTokens.primary},
-    {'type': 'snack', 'label': '零食记录', 'icon': Icons.fastfood, 'color': Color(0xFFf5576c)},
-    {'type': 'mood', 'label': '情绪打卡', 'icon': Icons.sentiment_satisfied, 'color': Color(0xFF4facfe)},
-    {'type': 'companion', 'label': '亲子陪伴', 'icon': Icons.family_restroom, 'color': Color(0xFF43e97b)},
-  ];
-
-  IconData _getCheckIcon(String type) {
-    switch (type) {
-      case 'homework': return Icons.book;
-      case 'snack': return Icons.fastfood;
-      case 'mood': return Icons.sentiment_satisfied;
-      case 'companion': return Icons.family_restroom;
-      default: return Icons.check_circle;
-    }
+  Widget _subjectCard() {
+    return RelationCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('这次为谁记',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('我自己'),
+                selected: _forSelf,
+                onSelected: (_) => _switchSubject(true),
+              ),
+              ChoiceChip(
+                label: const Text('孩子'),
+                selected: !_forSelf,
+                onSelected: (_) => _switchSubject(false),
+              ),
+            ],
+          ),
+          if (!_forSelf) ...[
+            const SizedBox(height: 10),
+            ChildDropdown(
+              controller: _childController,
+              onChanged: (_) => _loadAll(),
+            ),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text('自己的记录只给自己看，奖励记虚拟星，不发时间币。',
+                  style: TextStyle(fontSize: 11.5, color: AppTokens.textSecondary)),
+            ),
+        ],
+      ),
+    );
   }
 
-  Color _getCheckColor(String type) {
-    switch (type) {
-      case 'homework': return AppTokens.primary;
-      case 'snack': return Color(0xFFf5576c);
-      case 'mood': return Color(0xFF4facfe);
-      case 'companion': return Color(0xFF43e97b);
-      default: return Colors.grey;
-    }
+  Widget _evidenceCard() {
+    return RelationCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppTokens.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.photo_camera_outlined,
+                    color: AppTokens.primary),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('拍照打卡',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700)),
+                    SizedBox(height: 2),
+                    Text('拍一张照片或自拍，AI 对照承诺判断有没有做到',
+                        style: TextStyle(
+                            fontSize: 12, color: AppTokens.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton.icon(
+              onPressed: _openEvidenceSheet,
+              icon: const Icon(Icons.add_a_photo_outlined, size: 19),
+              label: const Text('拍一张，说一句'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTokens.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusMd)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '仅靠番茄钟证明不了的事才走这里；能靠时长确认的目标仍要去番茄钟。',
+            style: TextStyle(
+                fontSize: 11.5, color: AppTokens.textSecondary.withValues(alpha: 0.9)),
+          ),
+        ],
+      ),
+    );
   }
 
-  String _getCheckTypeName(String type) {
-    switch (type) {
-      case 'homework': return '作业专注';
-      case 'snack': return '零食记录';
-      case 'mood': return '情绪打卡';
-      case 'companion': return '亲子陪伴';
-      default: return type.isEmpty ? '打卡' : type;
-    }
+  void _switchSubject(bool self) {
+    setState(() => _forSelf = self);
+    _goalId = null;
+    _commitmentId = null;
+    _loadAll();
   }
 
-  Future<String?> _pickAndUploadPhoto() async {
+  Future<String?> _pickPhoto(ImageSource source) async {
     try {
       final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
+        source: source,
         imageQuality: 85,
         maxWidth: 1600,
       );
       if (picked == null) return null;
-      final uploaded = await Get.find<ApiService>().uploadImage(picked.path);
+      final uploaded = await _api.uploadImage(picked.path);
       final url = uploaded['url']?.toString() ?? '';
       if (url.isEmpty) {
-        Get.snackbar('提示', '图片暂时不能上传，请稍后再试或先只填文字',
+        Get.snackbar('提示', '图片暂时不能上传，请稍后再试',
             snackPosition: SnackPosition.BOTTOM);
         return null;
       }
-      if (uploaded['preview_only'] == true) {
-        Get.snackbar('已保存预览', '当前是本地预览上传，正式对象存储尚未配置',
-            snackPosition: SnackPosition.BOTTOM);
-      }
       return url;
     } catch (_) {
-      Get.snackbar('提示', '图片暂时不能上传，请稍后再试或先只填文字',
+      Get.snackbar('提示', '图片暂时不能上传，请稍后再试',
           snackPosition: SnackPosition.BOTTOM);
       return null;
     }
   }
 
-  Future<void> _createCheckRecord(String checkType) async {
-    final childId = Safe.asInt(_childController.selectedChild['id'], -1);
-    if (childId < 0) {
-      Get.snackbar('提示', '请先添加儿童', snackPosition: SnackPosition.BOTTOM);
-      return;
-    }
+  Future<ImageSource?> _chooseSource(BuildContext ctx) {
+    return showModalBottomSheet<ImageSource>(
+      context: ctx,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('拍照 / 自拍'),
+              onTap: () => Navigator.pop(sheet, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选'),
+              onTap: () => Navigator.pop(sheet, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-    double rewardScore = 0;
-    for (final config in _taskController.checkRewardConfigs) {
-      if (config['check_type'] == checkType) {
-        rewardScore = Safe.asDouble(config['reward_score']);
-        break;
-      }
-    }
-
-    _contentController.clear();
-    String? snackCategory;
-    TimeOfDay? snackTime;
-    String? companionType;
-    int? companionMinutes;
-    int? taskId;
+  void _openEvidenceSheet() {
+    _noteController.clear();
+    var goalId = _goalId;
+    var commitmentId = _commitmentId;
+    var kind = 'photo';
     String? photoUrl;
-
-    if (checkType == 'homework') {
-      await _taskController.fetchTasks(childId);
-    }
+    var submitting = false;
 
     showAppFormSheet(
       context: context,
-      title: _getCheckTypeName(checkType),
-      subtitle: rewardScore > 0 ? '完成可获得 $rewardScore 颗星星' : '填写后确认才会记上一笔',
-      icon: _getCheckIcon(checkType),
-      submitText: '确认打卡',
+      title: '拍照打卡',
+      subtitle: 'AI 只看得懂照片里的证据，看不清就转给监督者',
+      icon: Icons.photo_camera_outlined,
+      submitText: '提交判定',
       children: [
         StatefulBuilder(
           builder: (ctx, setLocal) {
-            final tasks = _taskController.tasks;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (checkType == 'homework' && tasks.isNotEmpty) ...[
+                if (_goals.isNotEmpty) ...[
+                  const Text('关联目标（可选）',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
                   DropdownButtonFormField<int?>(
-                    value: taskId,
+                    value: goalId,
                     isExpanded: true,
-                    hint: const Text('关联任务（可选）'),
+                    decoration: const InputDecoration(border: OutlineInputBorder()),
                     items: [
                       const DropdownMenuItem<int?>(
-                          value: null, child: Text('不关联具体任务')),
-                      ...tasks.map((t) => DropdownMenuItem<int?>(
-                            value: Safe.asInt(t['id'], -1),
-                            child: Text(Safe.str(t['task_name'], '任务')),
+                          value: null, child: Text('不关联目标')),
+                      ..._goals.map((g) => DropdownMenuItem<int?>(
+                            value: Safe.asInt((g as Map)['id'], -1),
+                            child: Text(Safe.str(g['title'], '目标'),
+                                overflow: TextOverflow.ellipsis),
                           )),
                     ],
-                    onChanged: (v) => setLocal(() => taskId = v),
-                    decoration:
-                        const InputDecoration(border: OutlineInputBorder()),
+                    onChanged: (v) => setLocal(() => goalId = v),
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (checkType == 'snack') ...[
-                  const Text('零食分类', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: ['水果', '奶制品', '坚果', '饼干', '糖果', '其他']
-                        .map((item) => ChoiceChip(
-                              label: Text(item),
-                              selected: snackCategory == item,
-                              onSelected: (_) =>
-                                  setLocal(() => snackCategory = item),
-                            ))
-                        .toList(),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('食用时间'),
-                    subtitle: Text(snackTime == null
-                        ? '可选'
-                        : snackTime!.format(ctx)),
-                    trailing: const Icon(Icons.schedule_outlined),
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: ctx,
-                        initialTime: snackTime ?? TimeOfDay.now(),
-                      );
-                      if (picked != null) setLocal(() => snackTime = picked);
-                    },
-                  ),
-                ],
-                if (checkType == 'companion') ...[
-                  const Text('陪伴类型', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: ['一起玩', '一起读书', '户外散步', '聊天谈心', '其他']
-                        .map((item) => ChoiceChip(
-                              label: Text(item),
-                              selected: companionType == item,
-                              onSelected: (_) =>
-                                  setLocal(() => companionType = item),
-                            ))
-                        .toList(),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('陪伴时长', style: TextStyle(fontWeight: FontWeight.w700)),
-                  Wrap(
-                    spacing: 8,
-                    children: [10, 20, 30, 45, 60]
-                        .map((m) => ChoiceChip(
-                              label: Text('$m 分钟'),
-                              selected: companionMinutes == m,
-                              onSelected: (_) =>
-                                  setLocal(() => companionMinutes = m),
-                            ))
-                        .toList(),
+                if (_commitments.isNotEmpty) ...[
+                  const Text('关联关系约定（可选）',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<int?>(
+                    value: commitmentId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(border: OutlineInputBorder()),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                          value: null, child: Text('不关联约定')),
+                      ..._commitments.map((c) => DropdownMenuItem<int?>(
+                            value: Safe.asInt((c as Map)['id'], -1),
+                            child: Text(Safe.str(c['title'], '约定'),
+                                overflow: TextOverflow.ellipsis),
+                          )),
+                    ],
+                    onChanged: (v) => setLocal(() => commitmentId = v),
                   ),
                   const SizedBox(height: 12),
                 ],
+                const Text('证据类型', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: ['photo', 'selfie'].map((item) {
+                    return ChoiceChip(
+                      label: Text(item == 'photo' ? '照片' : '自拍'),
+                      selected: kind == item,
+                      onSelected: (_) => setLocal(() => kind = item),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
                 AppTextField(
-                  controller: _contentController,
-                  label: '备注（可选）',
-                  hint: '今天完成了什么？',
+                  controller: _noteController,
+                  label: '一句话说明',
+                  hint: '例如：书桌已经收好了',
                   maxLines: 3,
-                  textInputAction: TextInputAction.done,
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final url = await _pickAndUploadPhoto();
+                    final source = await _chooseSource(ctx);
+                    if (source == null) return;
+                    final url = await _pickPhoto(source);
                     if (url != null) setLocal(() => photoUrl = url);
                   },
                   icon: const Icon(Icons.add_a_photo_outlined),
-                  label: Text(photoUrl == null ? '添加照片（可选，本地预览上传）' : '更换照片'),
+                  label: Text(photoUrl == null ? '添加照片（必需）' : '换一张照片'),
                 ),
+                if (photoUrl != null) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(photoUrl!,
+                        height: 120, width: double.infinity, fit: BoxFit.cover),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  kind == 'selfie'
+                      ? '自拍只在承诺本身就是「到场 / 出门 / 出镜」时才算证据。'
+                      : '照片要直接拍到承诺动作已经完成，拍到相关物品不算。',
+                  style: const TextStyle(fontSize: 11.5, color: AppTokens.textSecondary),
+                ),
+                if (submitting)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
               ],
             );
           },
         ),
       ],
       onSubmit: () async {
-        final parts = <String>[];
-        if (checkType == 'snack' && snackCategory != null) {
-          parts.add('分类：$snackCategory');
+        if (photoUrl == null || photoUrl!.isEmpty) {
+          Get.snackbar('还差照片', '没有照片 AI 判不了，也拿不到奖励',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
         }
-        if (checkType == 'snack' && snackTime != null) {
-          parts.add('时间：${snackTime!.format(context)}');
+        if (submitting) return false;
+        setSubmitting(bool v) {
+          // showAppFormSheet 的按钮不随 StatefulBuilder 重建，这里只做防重复提交
+          submitting = v;
         }
-        if (checkType == 'companion' && companionType != null) {
-          parts.add('陪伴：$companionType');
+
+        setSubmitting(true);
+        try {
+          final subject = _subject;
+          final subjectId = Safe.asInt(subject['subject_id'], -1);
+          if (Safe.str(subject['subject_type']) == 'child' && subjectId < 0) {
+            Get.snackbar('请先选择孩子', '选好孩子再打卡',
+                snackPosition: SnackPosition.BOTTOM);
+            return false;
+          }
+          final data = await _api.submitEvidence({
+            'subject_type': subject['subject_type'],
+            if (subjectId > 0) 'subject_id': subjectId,
+            if (goalId != null && goalId! > 0) 'goal_id': goalId,
+            if (commitmentId != null && commitmentId! > 0)
+              'commitment_id': commitmentId,
+            'evidence_kind': kind,
+            'image_urls': [photoUrl],
+            'content': _noteController.text.trim(),
+          });
+          _goalId = goalId;
+          _commitmentId = commitmentId;
+          _noteController.clear();
+          _loadRecords();
+          final review = Safe.asInt(data['review_status']);
+          final ai = Safe.str(data['ai_status']);
+          String title, message;
+          if (review == 1) {
+            title = '已提交';
+            message = 'AI 判定：${_aiWord(ai)}。等监督者确认后再发星。';
+          } else if (review == 2) {
+            final auto = data['auto_reward'] == true;
+            title = auto ? 'AI 已自动发星' : '判定通过';
+            message = '获得 ${Safe.asDouble(data['score_change'])} 颗星。';
+          } else {
+            title = '这次没算完成';
+            message = Safe.str(data['ai_reason'], 'AI 没看到足够证据');
+          }
+          Get.snackbar(title, message, snackPosition: SnackPosition.BOTTOM);
+          return true;
+        } catch (e) {
+          Get.snackbar('提交失败', ApiService.serverMessage(e) ?? '稍后再试',
+              snackPosition: SnackPosition.BOTTOM);
+          return false;
+        } finally {
+          setSubmitting(false);
         }
-        if (checkType == 'companion' && companionMinutes != null) {
-          parts.add('时长：$companionMinutes分钟');
-        }
-        final note = _contentController.text.trim();
-        if (note.isNotEmpty) parts.add(note);
-        final payload = <String, dynamic>{
-          'child_id': childId,
-          'check_type': checkType,
-          'content': parts.join(' · '),
-        };
-        if (taskId != null && taskId! > 0) payload['task_id'] = taskId;
-        if (photoUrl != null && photoUrl!.isNotEmpty) {
-          payload['image_urls'] = [photoUrl];
-        }
-        final success = await _taskController.createCheckRecord(payload);
-        if (success) {
-          _contentController.clear();
-        }
-        return success;
       },
     );
+  }
+
+  Widget _records() {
+    return Obx(() {
+      final records = _taskController.checkRecords;
+      if (records.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+            child: Text('还没有打卡记录',
+                style: TextStyle(color: AppTokens.textSecondary)),
+          ),
+        );
+      }
+      return Column(
+        children: records
+            .map((raw) => _recordTile(Map<String, dynamic>.from(raw as Map)))
+            .toList(),
+      );
+    });
+  }
+
+  Widget _recordTile(Map<String, dynamic> record) {
+    final images = List<dynamic>.from(
+      record['image_urls'] is List ? record['image_urls'] : const [],
+    );
+    final isEvidence = Safe.str(record['check_type']) == 'evidence';
+    final review = Safe.asInt(record['review_status']);
+    final ai = Safe.str(record['ai_status'], 'none');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: RelationCard(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (images.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  Safe.str(images.first),
+                  width: 58,
+                  height: 58,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 58,
+                    height: 58,
+                    color: Colors.grey.shade200,
+                    child: const Icon(Icons.image_not_supported_outlined),
+                  ),
+                ),
+              )
+            else
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.history_rounded, color: Colors.grey),
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isEvidence
+                        ? '证据打卡 · ${_aiWord(ai)}'
+                        : Safe.str(record['check_type'], '打卡'),
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  if (isEvidence && Safe.str(record['ai_reason']).isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(Safe.str(record['ai_reason']),
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppTokens.textSecondary)),
+                  ],
+                  if (Safe.str(record['content']).isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(Safe.str(record['content']),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12)),
+                  ],
+                  const SizedBox(height: 2),
+                  Text(DateUtil.formatDateTime(record['check_time']),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTokens.textSecondary)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(_rewardLabel(record, review),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _rewardColor(review)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _aiWord(String ai) {
+    switch (ai) {
+      case 'pass':
+        return 'AI 判做到';
+      case 'fail':
+        return 'AI 判没做到';
+      case 'uncertain':
+        return 'AI 不确定';
+      default:
+        return '历史记录';
+    }
+  }
+
+  String _rewardLabel(Map<String, dynamic> record, int review) {
+    final score = Safe.asDouble(record['score_change']);
+    final pending = Safe.asDouble(record['pending_score']);
+    if (review == 1) {
+      return pending > 0 ? '待审 +$pending' : '待审';
+    }
+    if (review == 3) return '未发星';
+    if (score > 0) return '+$score';
+    return '0';
+  }
+
+  Color _rewardColor(int review) {
+    if (review == 1) return Colors.orange;
+    if (review == 3) return Colors.grey;
+    return AppTokens.success;
   }
 }
