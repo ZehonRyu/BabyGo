@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/services/server_discovery.dart';
+import 'package:babygo_front/services/push_service.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 
 class SplashView extends StatefulWidget {
@@ -13,26 +15,52 @@ class _SplashViewState extends State<SplashView> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(Duration(seconds: 2), () async {
+    final storage = StorageUtil();
+    // 与 2 秒启动动画并行，避免串行把启动拖到 5 秒。
+    final discovery = storage.getApiBaseUrlOverride() != null
+        ? Future<String?>.value()
+        : ServerDiscovery.discover();
+
+    Future.wait([
+      Future.delayed(const Duration(seconds: 2)),
+      discovery,
+    ]).then((results) async {
+      final found = results[1] as String?;
+      if (found != null && found.isNotEmpty &&
+          storage.getApiBaseUrlOverride() == null) {
+        storage.saveApiBaseUrlOverride(found);
+      }
       final userController = Get.find<UserController>();
       final childController = Get.find<ChildController>();
-      final storage = StorageUtil();
-      
+
       if (userController.isLoggedIn.value) {
-        final role = storage.getRole();
-        if (role == 'parent') {
-          Get.offAllNamed('/home');
-        } else if (role == 'child') {
-          final currentChild = storage.getCurrentChild();
-          if (currentChild != null) {
-            await childController.fetchChildren();
-            Get.offAllNamed('/kid/home');
-          } else {
-            Get.offAllNamed('/role/select');
+        // 地址确定后再连推送，避免连到旧 IP。
+        PushService().start();
+        // 登录后不问身份，直接进我的空间；只有孩子会话才进小孩视图。
+        if (userController.isKidSession) {
+          final childId = storage.getSessionChildId();
+          if (childId == null) {
+            // 孩子账号还没加入任何家庭：只能看到「输入 6 位码」。
+            Get.offAllNamed('/join');
+            return;
           }
-        } else {
-          Get.offAllNamed('/role/select');
+          await childController.fetchChildren();
+          Map<String, dynamic>? matched;
+          for (final e in childController.children) {
+            final map = Map<String, dynamic>.from(e as Map);
+            if ('${map['id']}' == '$childId') {
+              matched = map;
+              break;
+            }
+          }
+          if (matched != null) {
+            childController.selectedChild.assignAll(matched);
+            storage.saveCurrentChild(matched);
+          }
+          Get.offAllNamed('/kid/home');
+          return;
         }
+        Get.offAllNamed('/main');
       } else {
         Get.offAllNamed('/login');
       }

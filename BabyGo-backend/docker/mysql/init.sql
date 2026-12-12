@@ -165,5 +165,16 @@ CREATE TABLE IF NOT EXISTS promise_record (
     FOREIGN KEY (child_id) REFERENCES child_info(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+CREATE TABLE IF NOT EXISTS assistant_memory (
+    parent_id INT NOT NULL,
+    recent JSON NOT NULL,
+    aliases JSON NOT NULL,
+    last_child_id INT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (parent_id),
+    CONSTRAINT fk_assistant_memory_parent FOREIGN KEY (parent_id) REFERENCES parent_user(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 INSERT INTO parent_user (phone, password_hash, nickname, is_admin) VALUES 
 ('13800138000', '$2b$12$EixZaYbB.rK4fl8x2q7Meu6Q6D2V5fF5Q5Q5Q5Q5Q5Q5Q5Q5Q5Q', '管理员', TRUE);

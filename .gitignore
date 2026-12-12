@@ -53,6 +53,7 @@ BabyGo-backend/data/
 *.log
 *_run.log
 backend_err.log
+*.pid
 debug_*.png
 encouragement_check*.txt
 tmp_plan.json

@@ -21,6 +21,8 @@ class _TomatoViewState extends State<TomatoView> {
   final TaskController _taskController = Get.find();
   int _duration = 25;
   int? _selectedTaskId;
+  /// 默认给自己专注；切到孩子才用儿童档案。
+  bool _forSelf = true;
 
   @override
   void initState() {
@@ -29,6 +31,7 @@ class _TomatoViewState extends State<TomatoView> {
   }
 
   Future<void> _init() async {
+    _tomatoController.subject = const {'subject_type': 'user'};
     if (_childController.children.isEmpty) {
       await _childController.fetchChildren();
     }
@@ -122,9 +125,33 @@ class _TomatoViewState extends State<TomatoView> {
               padding: EdgeInsets.all(16),
               child: Column(
                 children: [
-                  Text('选择儿童', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  Text('这次为谁专注', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   SizedBox(height: 10),
-                  ChildDropdown(controller: _childController),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text('我自己'),
+                        selected: _forSelf,
+                        onSelected: (_) {
+                          setState(() => _forSelf = true);
+                          _tomatoController.subject = const {'subject_type': 'user'};
+                        },
+                      ),
+                      ChoiceChip(
+                        label: Text('孩子'),
+                        selected: !_forSelf,
+                        onSelected: (_) {
+                          setState(() => _forSelf = false);
+                          _tomatoController.subject = null;
+                        },
+                      ),
+                    ],
+                  ),
+                  if (!_forSelf) ...[
+                    SizedBox(height: 10),
+                    ChildDropdown(controller: _childController),
+                  ],
                 ],
               ),
             ),
@@ -139,14 +166,22 @@ class _TomatoViewState extends State<TomatoView> {
                   Row(
                     children: [
                       Expanded(child: Text('选择任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-                      TextButton(onPressed: () => Get.toNamed('/task/list'), child: Text('管理任务')),
+                      // 建任务已经不在这里了：能力都在「定目标」那边，
+                      // 这里只留一个入口，避免两条路各建一套、重复催同一个人
+                      TextButton(
+                        onPressed: () => Get.toNamed('/coach/diy'),
+                        child: const Text('定目标'),
+                      ),
                     ],
                   ),
                   SizedBox(height: 10),
                   Obx(() {
                     final tasks = _taskController.tasks;
                     if (tasks.isEmpty) {
-                      return Text('暂无任务，可先去添加，或直接开始自由专注', style: TextStyle(color: Colors.grey[600]));
+                      return Text(
+                        '还没有目标。去「教练」说一句，它会给你一件今天能做完的事；也可以直接开始自由专注。',
+                        style: TextStyle(color: Colors.grey[600], height: 1.5),
+                      );
                     }
                     final ids = tasks.map((t) => Safe.asInt(t['id'], -1)).where((id) => id >= 0).toList();
                     final value = (_selectedTaskId != null && ids.contains(_selectedTaskId))
@@ -169,7 +204,17 @@ class _TomatoViewState extends State<TomatoView> {
               ),
             ),
           ),
-          SizedBox(height: 16),
+          SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => Get.toNamed('/check'),
+              icon: const Icon(Icons.photo_camera_outlined, size: 16),
+              label: const Text('证明不了的事，去拍照打卡',
+                  style: TextStyle(fontSize: 12)),
+            ),
+          ),
+          SizedBox(height: 4),
           Card(
             elevation: 4,
             child: Padding(
@@ -209,7 +254,9 @@ class _TomatoViewState extends State<TomatoView> {
             child: Text('开始专注', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
           ),
           SizedBox(height: 20),
-          Text('专注完成后将获得相应积分奖励', style: TextStyle(color: Colors.grey[500])),
+          Text(_forSelf ? '这段专注会记进你的专注记录' : '专注完成后将获得相应积分奖励',
+              style: TextStyle(color: Colors.grey[500])),
+          if (!_forSelf) ...[
           SizedBox(height: 40),
           Card(
             elevation: 4,
@@ -243,6 +290,7 @@ class _TomatoViewState extends State<TomatoView> {
               ),
             ),
           ),
+          ],
         ],
       ),
     );
@@ -250,8 +298,8 @@ class _TomatoViewState extends State<TomatoView> {
 
   Future<void> _startFocus() async {
     final childId = Safe.asInt(_childController.selectedChild['id'], -1);
-    if (childId < 0) {
-      Get.snackbar('提示', '请先添加儿童', snackPosition: SnackPosition.BOTTOM);
+    if (!_forSelf && childId < 0) {
+      Get.snackbar('提示', '请先选择孩子', snackPosition: SnackPosition.BOTTOM);
       return;
     }
     final taskId = (_selectedTaskId != null && _selectedTaskId! > 0) ? _selectedTaskId : null;

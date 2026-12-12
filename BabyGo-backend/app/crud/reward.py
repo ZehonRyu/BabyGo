@@ -78,6 +78,9 @@ def update_reward_exchange(db: Session, exchange_id: int, update_data: RewardExc
 def create_score_flow(db: Session, child_id: int, balance_before: float, change_amount: float, 
                       change_type: str, related_type: str = None, related_id: int = None, 
                       description: str = None) -> ScoreFlow:
+    # 库里的 Numeric 列读出来是 Decimal，跟 float 相加会直接 TypeError，统一先归一化
+    balance_before = float(balance_before or 0)
+    change_amount = float(change_amount or 0)
     balance_after = balance_before + change_amount
     db_flow = ScoreFlow(
         child_id=child_id,
@@ -104,9 +107,12 @@ def update_child_score(db: Session, child_id: int, score_change: float) -> bool:
     from app.models.child import ChildInfo
     child = db.query(ChildInfo).filter(ChildInfo.id == child_id).first()
     if child:
-        child.available_score = max(0, float(child.available_score) + score_change)
-        if score_change > 0:
-            child.total_score = float(child.total_score) + score_change
+        # 调用方可能传进 Decimal（Numeric 列）或 None，这里统一成 float，
+        # 否则 float + Decimal 会抛 TypeError，整个审核/结算事务回滚
+        delta = float(score_change or 0)
+        child.available_score = max(0.0, float(child.available_score or 0) + delta)
+        if delta > 0:
+            child.total_score = float(child.total_score or 0) + delta
         db.commit()
         db.refresh(child)
         return True

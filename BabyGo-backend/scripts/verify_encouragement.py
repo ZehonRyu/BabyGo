@@ -4,7 +4,7 @@ import urllib.request
 
 req = urllib.request.Request(
     "http://127.0.0.1:8000/api/user/login",
-    data=json.dumps({"phone": "13800138001", "password": "123456"}).encode("utf-8"),
+    data=json.dumps({"phone": "13800138001", "password": "123456", "code": "123456"}).encode("utf-8"),
     headers={"Content-Type": "application/json"},
 )
 tok = json.load(urllib.request.urlopen(req))["access_token"]

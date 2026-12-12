@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:babygo_front/widgets/app_back_button.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/views/child/habit_setting_view.dart';
 import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/app_text_field.dart';
 import 'package:babygo_front/widgets/app_form_sheet.dart';
+import 'package:babygo_front/widgets/relation_ui.dart';
 
 /// 儿童档案：家长端列表 + 移动端友好的新增/编辑表单。
 class ChildListView extends StatelessWidget {
@@ -23,14 +24,8 @@ class ChildListView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        leading: const AppBackButton(),
-        title: const Text('儿童档案',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        backgroundColor: AppTokens.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
+      appBar: RelationAppBar(
+        title: '儿童档案',
         actions: [
           IconButton(
             tooltip: '添加儿童',
@@ -54,20 +49,10 @@ class ChildListView extends StatelessWidget {
             final color = _avatarColors[index % _avatarColors.length];
             final ageText = Safe.ageLabel(child['age']);
             final score = Safe.asDouble(child['available_score']);
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0F1B2559),
-                    blurRadius: 14,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Padding(
+            return Padding(
+              key: ValueKey(Safe.asInt(child['id'], index)),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: RelationCard(
                 padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
                 child: Row(
                   children: [
@@ -145,11 +130,23 @@ class ChildListView extends StatelessWidget {
                       onSelected: (v) {
                         if (v == 'edit') {
                           _openChildForm(context, child: child);
+                        } else if (v == 'handover') {
+                          _handOver(context, child);
                         } else if (v == 'delete') {
                           _deleteChild(context, child);
                         }
                       },
                       itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'handover',
+                          child: Row(
+                            children: [
+                              Icon(Icons.phone_iphone_rounded, size: 18),
+                              SizedBox(width: 10),
+                              Text('交给孩子用'),
+                            ],
+                          ),
+                        ),
                         PopupMenuItem(
                           value: 'edit',
                           child: Row(
@@ -185,68 +182,20 @@ class ChildListView extends StatelessWidget {
   }
 
   Widget _emptyState(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: AppTokens.primary.withOpacity(0.08),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.child_care_rounded,
-                size: 46, color: AppTokens.primary),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            '还没有添加儿童',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppTokens.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '添加档案后就可以开始记录成长了',
-            style: TextStyle(fontSize: 13.5, color: AppTokens.textSecondary),
-          ),
-          const SizedBox(height: 22),
-          SizedBox(
-            width: 190,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () => _openChildForm(context),
-              icon: const Icon(Icons.add_rounded, size: 20),
-              label: const Text('添加儿童'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTokens.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return RelationEmpty(
+      icon: Icons.child_care_rounded,
+      color: RelationPalette.child,
+      title: '还没有添加儿童',
+      hint: '添加档案后就可以开始记录成长了',
+      actionLabel: '添加儿童',
+      onAction: () => _openChildForm(context),
     );
   }
 
   Widget _tag(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF2F4FB),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 11.5, color: AppTokens.textSecondary),
-      ),
+    return RelationStatusChip(
+      label: text,
+      color: RelationPalette.child,
     );
   }
 
@@ -345,6 +294,28 @@ class ChildListView extends StatelessWidget {
       success ? '档案已移除' : '请稍后重试',
       snackPosition: SnackPosition.BOTTOM,
     );
+  }
+
+  /// 把这台手机切到孩子视图。主页不再罗列孩子，这个入口跟着档案走。
+  Future<void> _handOver(BuildContext context, Map<String, dynamic> child) async {
+    final childId = Safe.asInt(child['id'], 0);
+    if (childId <= 0) return;
+    final ok = await Get.dialog<bool>(AlertDialog(
+      title: Text('把这台手机交给 ${Safe.name(child)} 用？'),
+      content: const Text('接下来只会看到打卡、专注和星星。要回到你自己的空间，需要输入你的密码。'),
+      actions: [
+        TextButton(onPressed: () => Get.back(result: false), child: const Text('取消')),
+        FilledButton(onPressed: () => Get.back(result: true), child: const Text('交出去')),
+      ],
+    ));
+    if (ok != true) return;
+    final entered = await Get.find<UserController>().enterKidSession(childId);
+    if (!entered) {
+      Get.snackbar('切换失败', '网络异常，请重试', snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    _childController.selectedChild.assignAll(child);
+    Get.offAllNamed('/kid/home');
   }
 }
 

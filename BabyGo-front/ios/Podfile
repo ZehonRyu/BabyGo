@@ -1,0 +1,52 @@
+# iOS 16+（Family Controls requestAuthorization(for:) 最低要求）
+platform :ios, '16.0'
+
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+# 无网络环境：所有插件用本地 pub-cache 路径，不走 CocoaPods CDN。
+# 版本必须与 pubspec.lock 一致；pub get 后若版本变化需同步这里。
+CACHE = File.expand_path('~/.pub-cache/hosted/pub.dev')
+PLUGINS = {
+  'device_info_plus' => 'device_info_plus-9.1.2/ios',
+  'flutter_local_notifications' => 'flutter_local_notifications-17.2.4/ios',
+  'image_picker_ios' => 'image_picker_ios-0.8.13+16/ios',
+  'path_provider_foundation' => 'path_provider_foundation-2.6.0/ios',
+  'shared_preferences_foundation' => 'shared_preferences_foundation-2.6.2/darwin',
+  'speech_to_text' => 'speech_to_text-7.5.0/darwin',
+  'url_launcher_ios' => 'url_launcher_ios-6.4.2/ios',
+}
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  File.foreach(path) do |line|
+    m = line.match(/FLUTTER_ROOT\=(.*)/)
+    return m[1].strip if m
+  end
+  raise "FLUTTER_ROOT not found in #{path}, run flutter pub get first"
+end
+
+root = flutter_root
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), root)
+
+target 'Runner' do
+  use_frameworks!
+
+  # 自动注入 Flutter 引擎与所有插件（.symlinks/plugins 本地路径，无需网络）
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+  end
+end

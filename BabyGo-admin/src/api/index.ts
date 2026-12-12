@@ -1,11 +1,14 @@
 import request from './request'
 
 export const userApi = {
-  login(data: { phone: string; password: string }) {
+  login(data: { phone: string; password: string; code: string }) {
     return request.post('/user/login', data)
   },
-  register(data: { phone: string; password: string; nickname?: string }) {
+  register(data: { phone: string; password: string; nickname?: string; code: string }) {
     return request.post('/user/register', data)
+  },
+  sendSmsCode(data: { phone: string; purpose?: string }) {
+    return request.post('/user/sms-code', data)
   },
   getMe() {
     return request.get('/user/me')

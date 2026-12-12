@@ -20,6 +20,30 @@ class StorageUtil {
 
   void saveRole(String role) => _userBox.put('role', role);
 
+  String? getSessionRole() => _userBox.get('session_role');
+
+  void saveSessionRole(String? role) {
+    if (role == null || role.isEmpty) {
+      _userBox.delete('session_role');
+    } else {
+      _userBox.put('session_role', role);
+    }
+  }
+
+
+  /// 孩子会话对应的孩子档案 id。设备码激活时由服务端下发，
+  /// 用来判断「这个会话是不是已经绑到一个具体的孩子」。
+  int? getSessionChildId() => _userBox.get('session_child_id');
+
+  void saveSessionChildId(int? id) {
+    if (id == null) {
+      _userBox.delete('session_child_id');
+    } else {
+      _userBox.put('session_child_id', id);
+    }
+  }
+
+
   Map<String, dynamic>? getCurrentChild() {
     final data = _userBox.get('current_child');
     if (data == null) return null;
@@ -35,7 +59,6 @@ class StorageUtil {
   }
 
   String? getRefreshToken() => _userBox.get('refresh_token');
-
   void saveRefreshToken(String? token) {
     if (token == null || token.isEmpty) {
       _userBox.delete('refresh_token');
@@ -61,6 +84,8 @@ class StorageUtil {
     _userBox.delete('token_expires_at');
     _userBox.delete('user');
     _userBox.delete('role');
+    _userBox.delete('session_role');
+    _userBox.delete('session_child_id');
     _userBox.delete('current_child');
   }
 
@@ -79,4 +104,15 @@ class StorageUtil {
   bool getKidExitLockEnabled() => _settingsBox.get('kid_exit_lock', defaultValue: true) == true;
 
   void saveKidExitLockEnabled(bool enabled) => _settingsBox.put('kid_exit_lock', enabled);
+
+  /// 当前选中的自律关系 id（仅本地记忆，不上传）
+  int? getSelectedBondId() => _settingsBox.get('selected_bond_id');
+
+  void saveSelectedBondId(int? id) {
+    if (id == null) {
+      _settingsBox.delete('selected_bond_id');
+    } else {
+      _settingsBox.put('selected_bond_id', id);
+    }
+  }
 }

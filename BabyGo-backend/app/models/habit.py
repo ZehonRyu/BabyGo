@@ -7,10 +7,12 @@ from app.db.session import Base
 class ChildHabitSetting(Base):
     """家长为每个孩子配置的习惯/打卡规则"""
     __tablename__ = "child_habit_setting"
-    __table_args__ = (UniqueConstraint("child_id", name="uq_habit_child"),)
+    __table_args__ = (UniqueConstraint("subject_type", "subject_id", name="uq_habit_subject"),)
 
     id = Column(Integer, primary_key=True, index=True)
-    child_id = Column(Integer, ForeignKey("child_info.id"), nullable=False, index=True)
+    child_id = Column(Integer, index=True)
+    subject_type = Column(String(16), default="child", nullable=False, index=True)
+    subject_id = Column(Integer, nullable=False, index=True)
     parent_id = Column(Integer, ForeignKey("parent_user.id"), nullable=False, index=True)
     # JSON 字符串: ["homework","snack","mood","companion"]
     enabled_types = Column(String(200), default='["homework","snack","mood","companion"]')
@@ -23,7 +25,8 @@ class ChildHabitSetting(Base):
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    child = relationship("ChildInfo")
+    child = relationship("ChildInfo", primaryjoin="ChildHabitSetting.child_id == ChildInfo.id",
+                         foreign_keys="ChildHabitSetting.child_id")
     parent = relationship("ParentUser")
 
 

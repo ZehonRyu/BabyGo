@@ -8,7 +8,6 @@ import 'package:babygo_front/utils/safe.dart';
 import 'package:babygo_front/config/app_config.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/kid_decor.dart';
-import 'package:babygo_front/widgets/app_back_button.dart';
 
 class KidTomatoView extends StatefulWidget {
   @override
@@ -41,7 +40,7 @@ class _KidTomatoViewState extends State<KidTomatoView> {
               : null),
       -1,
     );
-    if (childId >= 0) {
+    if (childId >= 0 && !_tomatoController.isRunning.value) {
       await _tomatoController.fetchTomatoStatus(childId);
     }
   }
@@ -54,39 +53,21 @@ class _KidTomatoViewState extends State<KidTomatoView> {
         canPop: !focusing,
         onPopInvoked: (didPop) {
           if (!didPop && focusing) {
-            Get.snackbar('专注中', '请完成或放弃后再离开哦',
+            Get.snackbar('专注中', '计时结束或爸爸妈妈远程结束后才能离开哦',
                 snackPosition: SnackPosition.BOTTOM);
           }
         },
-        child: Scaffold(
-          backgroundColor: AppTokens.kidBg,
-          appBar: focusing
-              ? null
-              : AppBar(
-                  leading: const AppBackButton(
-                      kidStyle: true, fallback: '/kid/home'),
-                  title: const Text(
-                    '番茄专注',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w800, letterSpacing: 1),
-                  ),
-                  backgroundColor: AppTokens.kidPink,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  centerTitle: true,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius:
-                        BorderRadius.vertical(bottom: Radius.circular(24)),
-                  ),
-                ),
-          body: focusing
-              ? _buildFocusScreen()
-              : KidBackdrop(
-                  colors: [AppTokens.kidPink.withOpacity(0.2), AppTokens.kidBg],
-                  kidMode: true,
-                  child: _buildSetupScreen(),
-                ),
-        ),
+        child: focusing
+            ? Scaffold(
+                backgroundColor: AppTokens.kidBg,
+                body: _buildFocusScreen(),
+              )
+            : KidPageScaffold(
+                title: '番茄专注',
+                color: AppTokens.kidPink,
+                backFallback: '/kid/home',
+                body: _buildSetupScreen(),
+              ),
       );
     });
   }
@@ -160,66 +141,19 @@ class _KidTomatoViewState extends State<KidTomatoView> {
                   );
                 }),
                 SizedBox(height: 30),
-                ElevatedButton(
-                  onPressed: _showGiveUpDialog,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    padding: EdgeInsets.symmetric(horizontal: 40, vertical: 15),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(25)),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 36),
+                  child: Text(
+                    '计时结束前请坚持专注。如果需要提前结束，请让爸爸妈妈在家长端远程终止。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 13, color: Colors.white70, height: 1.4),
                   ),
-                  child: Text('放弃专注',
-                      style: TextStyle(
-                          fontSize: 18,
-                          color: Color(0xFFf5576c),
-                          fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
-            Positioned(
-              top: 6,
-              right: 10,
-              child: _focusExitButton(),
-            ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// 专注全屏时 deliberately 隐藏了 AppBar，这里补一个明确的退出入口，
-  /// 避免孩子进入专注后找不到路回去。
-  Widget _focusExitButton() {
-    return Material(
-      color: Colors.white.withOpacity(0.3),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: _showGiveUpDialog,
-        child: const SizedBox(
-          width: 40,
-          height: 40,
-          child: Icon(Icons.close_rounded, size: 22, color: Colors.white),
-        ),
-      ),
-    );
-  }
-
-  void _showGiveUpDialog() {
-    Get.dialog(
-      AlertDialog(
-        title: Text('确定要放弃吗？'),
-        content: Text('放弃后将无法获得星星奖励哦！'),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: Text('继续专注')),
-          TextButton(
-            onPressed: () {
-              _tomatoController.stopTomato(4);
-              Get.back();
-            },
-            child: Text('确定放弃', style: TextStyle(color: Colors.red)),
-          ),
-        ],
       ),
     );
   }

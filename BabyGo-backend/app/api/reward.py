@@ -5,7 +5,7 @@ from app.models.reward import RewardExchange
 from app.crud.reward import create_reward_config, get_reward_configs_by_parent, get_reward_config_by_id, update_reward_config, delete_reward_config, create_reward_exchange, get_reward_exchanges_by_parent, update_reward_exchange, get_score_flows_by_child, update_child_score, create_score_flow
 from app.crud.child import get_child_by_id
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
 
 router = APIRouter(prefix="/api/reward", tags=["reward"])
 
@@ -27,7 +27,7 @@ def _exchange_dict(exchange, reward, child) -> dict:
     }
 
 @router.post("/config", response_model=RewardConfigResponse)
-def create_reward(reward: RewardConfigCreate, current_user = Depends(get_current_parent_user), 
+def create_reward(reward: RewardConfigCreate, current_user = Depends(require_parent_session), 
                   db: Session = Depends(get_db)):
     return create_reward_config(db, current_user.id, reward)
 
@@ -36,7 +36,7 @@ def list_rewards(current_user = Depends(get_current_parent_user), db: Session = 
     return get_reward_configs_by_parent(db, current_user.id)
 
 @router.put("/config/{reward_id}", response_model=RewardConfigResponse)
-def update_reward(reward_id: int, reward: RewardConfigUpdate, current_user = Depends(get_current_parent_user), 
+def update_reward(reward_id: int, reward: RewardConfigUpdate, current_user = Depends(require_parent_session), 
                   db: Session = Depends(get_db)):
     updated_reward = update_reward_config(db, reward_id, current_user.id, reward)
     if not updated_reward:
@@ -44,7 +44,7 @@ def update_reward(reward_id: int, reward: RewardConfigUpdate, current_user = Dep
     return updated_reward
 
 @router.delete("/config/{reward_id}", response_model=dict)
-def delete_reward(reward_id: int, current_user = Depends(get_current_parent_user), 
+def delete_reward(reward_id: int, current_user = Depends(require_parent_session), 
                   db: Session = Depends(get_db)):
     success = delete_reward_config(db, reward_id, current_user.id)
     if not success:
@@ -84,7 +84,7 @@ def list_exchanges(status: int = None, current_user = Depends(get_current_parent
 
 @router.put("/exchange/{exchange_id}", response_model=RewardExchangeResponse)
 def approve_exchange(exchange_id: int, update_data: RewardExchangeUpdate, 
-                     current_user = Depends(get_current_parent_user), db: Session = Depends(get_db)):
+                     current_user = Depends(require_parent_session), db: Session = Depends(get_db)):
     exchange = db.query(RewardExchange).filter_by(id=exchange_id).first()
     if not exchange:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="兑换申请不存在")

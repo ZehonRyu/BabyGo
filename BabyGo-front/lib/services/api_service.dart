@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:get/get.dart';
+import 'package:get/get.dart' hide FormData, MultipartFile;
 import 'package:dio/dio.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 import 'package:babygo_front/config/app_config.dart';
@@ -35,6 +35,12 @@ class ApiService extends GetxService {
         handler.next(options);
       },
       onError: (error, handler) async {
+        final revoked = _sessionRevokedMessage(error);
+        if (revoked != null) {
+          // 被其它设备挤下线：刷新令牌同样无效，直接回登录页并说明原因
+          _forceLogout(message: revoked);
+          return handler.next(error);
+        }
         if (error.response?.statusCode == 401 && !_isAuthFree(error.requestOptions.path)) {
           final refreshed = await _tryRefresh();
           if (refreshed) {
@@ -45,11 +51,11 @@ class ApiService extends GetxService {
               final clone = await _dio.fetch(req);
               return handler.resolve(clone);
             } catch (_) {
-              _forceLogout();
+              _forceLogout(message: '登录已过期，请重新登录');
               return handler.next(error);
             }
           }
-          _forceLogout();
+          _forceLogout(message: '登录已过期，请重新登录');
         }
         handler.next(error);
       },
@@ -59,8 +65,48 @@ class ApiService extends GetxService {
   bool _isAuthFree(String path) {
     return path.contains('/user/login') ||
         path.contains('/user/register') ||
+        path.contains('/user/sms-code') ||
         path.contains('/user/refresh') ||
         path.contains('/app/version');
+  }
+
+  /// 把后端返回的错误转成一句可以直接展示的话。
+  /// FastAPI 的 detail 可能是字符串，也可能是 {code, message} 结构。
+  static String? serverMessage(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map) {
+        final detail = data['detail'];
+        if (detail is String && detail.isNotEmpty) return detail;
+        if (detail is Map && detail['message'] != null) {
+          return detail['message'].toString();
+        }
+      }
+      final type = error.type;
+      if (type == DioExceptionType.connectionTimeout ||
+          type == DioExceptionType.receiveTimeout ||
+          type == DioExceptionType.sendTimeout) {
+        return '连接服务器超时，请检查网络或服务器地址';
+      }
+      if (type == DioExceptionType.connectionError) {
+        return '连不上服务器，请检查网络或服务器地址';
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /// 识别后端返回的「被挤下线」标识，普通未登录/过期返回 null。
+  String? _sessionRevokedMessage(DioException error) {
+    if (error.response?.statusCode != 401) return null;
+    final data = error.response?.data;
+    if (data is Map) {
+      final detail = data['detail'];
+      if (detail is Map && detail['code'] == 'session_revoked') {
+        return detail['message']?.toString() ?? '账号已在其他设备登录，当前设备已退出';
+      }
+    }
+    return null;
   }
 
   Future<void> _ensureFreshToken() async {
@@ -118,28 +164,80 @@ class ApiService extends GetxService {
     );
   }
 
-  void _forceLogout() {
+  static int _lastLogoutNoticeAt = 0;
+
+  void _forceLogout({String? message}) {
     _storage.clearSession();
     if (Get.currentRoute != '/login') {
       Get.offAllNamed('/login');
     }
+    if (message == null || message.isEmpty) return;
+    // 多个并发请求同时 401 时只提示一次
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastLogoutNoticeAt < 3000) return;
+    _lastLogoutNoticeAt = now;
+    Future.delayed(const Duration(milliseconds: 400), () {
+      try {
+        Get.snackbar(
+          '需要重新登录',
+          message,
+          snackPosition: SnackPosition.BOTTOM,
+          duration: const Duration(seconds: 4),
+        );
+      } catch (_) {}
+    });
   }
 
-  Future<Map<String, dynamic>> login(String phone, String password) async {
+  /// 注销服务端会话。用裸 Dio 并显式带令牌，避免走拦截器时本地已清 token
+  /// 而被误判成「登录已过期」，也避免失败时再触发一次强制登出。
+  Future<void> logoutServer({String? token}) async {
+    final raw = token ?? _storage.getToken();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final bare = Dio(BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 5),
+      ));
+      await bare.post(
+        '/user/logout',
+        options: Options(headers: {'Authorization': 'Bearer $raw'}),
+      );
+    } catch (_) {
+      // 网络不可达或会话已失效都无需处理
+    }
+  }
+
+  /// 获取短信验证码。开发模式后端会回传 dev_code（默认 123456）。
+  Future<Map<String, dynamic>> sendSmsCode(
+    String phone, {
+    String purpose = 'login',
+  }) async {
+    final response = await _dio.post('/user/sms-code', data: {
+      'phone': phone,
+      'purpose': purpose,
+    });
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> login(String phone, String password, String code) async {
     final response = await _dio.post('/user/login', data: {
       'phone': phone,
       'password': password,
+      'code': code,
     });
     final data = _asMap(response.data);
     saveAuthTokens(data);
     return data;
   }
 
-  Future<Map<String, dynamic>> register(String phone, String password, String nickname) async {
+  Future<Map<String, dynamic>> register(
+      String phone, String password, String nickname, String code) async {
     final response = await _dio.post('/user/register', data: {
       'phone': phone,
       'password': password,
       'nickname': nickname,
+      'code': code,
     });
     final data = _asMap(response.data);
     saveAuthTokens(data);
@@ -154,6 +252,39 @@ class ApiService extends GetxService {
     return data['ok'] == true;
   }
 
+  /// 通用请求：供新模块（自律关系等）复用同一套 token/刷新/动态地址逻辑。
+  Future<Map<String, dynamic>> requestGet(String path, {Map<String, dynamic>? query}) async {
+    final response = await _dio.get(path, queryParameters: query);
+    return _asMap(response.data);
+  }
+
+  Future<List<dynamic>> requestGetList(String path, {Map<String, dynamic>? query}) async {
+    final response = await _dio.get(path, queryParameters: query);
+    final data = response.data;
+    return data is List ? List<dynamic>.from(data) : <dynamic>[];
+  }
+
+  Future<Map<String, dynamic>> requestPost(String path, {dynamic data}) async {
+    final response = await _dio.post(path, data: data);
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> requestPut(String path, {dynamic data}) async {
+    final response = await _dio.put(path, data: data);
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> requestDelete(String path) async {
+    final response = await _dio.delete(path);
+    return _asMap(response.data);
+  }
+
+  /// 设备心跳：让服务端知道本机仍在线，用于推断「疑似卸载/长期离线」。
+  Future<Map<String, dynamic>> deviceHeartbeat() async {
+    final response = await _dio.post('/device/heartbeat');
+    return _asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> getAppVersion() async {
     final response = await _dio.get('/app/version');
     return _asMap(response.data);
@@ -165,7 +296,47 @@ class ApiService extends GetxService {
   }
 
   Future<Map<String, dynamic>> updateUserInfo(Map<String, dynamic> data) async {
-    final response = await _dio.put('/user/me', queryParameters: data);
+    final response = await _dio.put('/user/me', data: data);
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> enterKidSession(int childId) async {
+    final response = await _dio.post('/user/enter-kid-session', data: {
+      'child_id': childId,
+    });
+    final data = _asMap(response.data);
+    saveAuthTokens(data);
+    return data;
+  }
+
+  Future<Map<String, dynamic>> exitKidSession(String password) async {
+    final response = await _dio.post('/user/exit-kid-session', data: {
+      'password': password,
+    });
+    final data = _asMap(response.data);
+    saveAuthTokens(data);
+    return data;
+  }
+
+  Future<void> deleteAccount(String password) async {
+    await _dio.post('/user/me/delete', data: {
+      'password': password,
+    });
+  }
+
+  Future<Map<String, dynamic>> uploadImage(String filePath) async {
+    final name = filePath.split('/').last;
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath, filename: name),
+    });
+    final response = await _dio.post(
+      '/upload/image',
+      data: form,
+      options: Options(
+        receiveTimeout: const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 45),
+      ),
+    );
     return _asMap(response.data);
   }
 
@@ -202,8 +373,10 @@ class ApiService extends GetxService {
     await _dio.delete('/task/$id');
   }
 
-  Future<List<dynamic>> getCheckRecords(int childId) async {
-    final response = await _dio.get('/task/check/list', queryParameters: {'child_id': childId});
+  /// 打卡记录：subject 为空时按孩子，否则按统一主体（自己/搭档/孩子）。
+  Future<List<dynamic>> getCheckRecords(int childId, {Map<String, dynamic>? subject}) async {
+    final query = subject ?? {'child_id': childId};
+    final response = await _dio.get('/task/check/list', queryParameters: query);
     return response.data is List ? response.data : [];
   }
 
@@ -212,13 +385,54 @@ class ApiService extends GetxService {
     return _asMap(response.data);
   }
 
-  Future<Map<String, dynamic>> getTodayCheckStats(int childId) async {
-    final response = await _dio.get('/task/check/today-stats', queryParameters: {'child_id': childId});
+  /// 证据打卡：照片/自拍 + 一句话，交给 AI 对照承诺判定。
+  Future<Map<String, dynamic>> submitEvidence(Map<String, dynamic> data) async {
+    final response = await _dio.post('/evidence/check', data: data);
     return _asMap(response.data);
   }
 
-  Future<Map<String, dynamic>> getWeekCheckStats(int childId) async {
-    final response = await _dio.get('/task/check/week-stats', queryParameters: {'child_id': childId});
+  /// 监督者待审的证据列表。
+  Future<List<dynamic>> getPendingEvidence() async {
+    final response = await _dio.get('/evidence/pending');
+    return response.data is List ? List<dynamic>.from(response.data) : <dynamic>[];
+  }
+
+  Future<Map<String, dynamic>> reviewEvidence(
+    int recordId,
+    String action, {
+    String? comment,
+    double? scoreOverride,
+  }) async {
+    final response = await _dio.post('/evidence/$recordId/review', data: {
+      'action': action,
+      if (comment != null) 'comment': comment,
+      if (scoreOverride != null) 'score_override': scoreOverride,
+    });
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> setEvidenceAutoReward(
+    String targetType,
+    int targetId,
+    bool enabled,
+  ) async {
+    final response = await _dio.put('/evidence/auto-reward', data: {
+      'target_type': targetType,
+      'target_id': targetId,
+      'enabled': enabled,
+    });
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> getTodayCheckStats(int childId, {Map<String, dynamic>? subject}) async {
+    final response = await _dio.get('/task/check/today-stats',
+        queryParameters: subject ?? {'child_id': childId});
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> getWeekCheckStats(int childId, {Map<String, dynamic>? subject}) async {
+    final response = await _dio.get('/task/check/week-stats',
+        queryParameters: subject ?? {'child_id': childId});
     return _asMap(response.data);
   }
 
@@ -232,9 +446,11 @@ class ApiService extends GetxService {
     return _asMap(response.data);
   }
 
-  Future<Map<String, dynamic>> startTomato(int childId, int? taskId, int durationMinutes, String deviceType) async {
+  Future<Map<String, dynamic>> startTomato(int childId, int? taskId, int durationMinutes, String deviceType,
+      {Map<String, dynamic>? subject}) async {
     final data = <String, dynamic>{
-      'child_id': childId,
+      if (subject == null) 'child_id': childId,
+      if (subject != null) ...subject,
       'plan_duration_minutes': durationMinutes,
       'device_type': deviceType,
     };
@@ -245,8 +461,9 @@ class ApiService extends GetxService {
     return _asMap(response.data);
   }
 
-  Future<Map<String, dynamic>> getTomatoStatus(int childId) async {
-    final response = await _dio.get('/tomato/status', queryParameters: {'child_id': childId});
+  Future<Map<String, dynamic>> getTomatoStatus(int childId, {Map<String, dynamic>? subject}) async {
+    final response = await _dio.get('/tomato/status',
+        queryParameters: subject ?? {'child_id': childId});
     return _asMap(response.data);
   }
 
@@ -257,6 +474,13 @@ class ApiService extends GetxService {
 
   Future<void> remoteStopTomato(int tomatoId) async {
     await _dio.post('/tomato/remote/stop', data: {'tomato_id': tomatoId});
+  }
+
+  /// 专注看板：默认问「我自己」的数据，days 控制看板区间。
+  Future<Map<String, dynamic>> getTomatoSummary({int days = 7}) async {
+    final response =
+        await _dio.get('/tomato/summary', queryParameters: {'days': days});
+    return _asMap(response.data);
   }
 
   Future<List<dynamic>> getRewardConfigs() async {
@@ -430,6 +654,38 @@ class ApiService extends GetxService {
         'target': target,
       });
     } catch (_) {}
+  }
+
+  /// 小星聊天：多轮对话，顺带出一个目标草案（不写库）。
+  Future<Map<String, dynamic>> assistantChat({
+    required List<Map<String, String>> messages,
+    String? subjectType,
+    int? subjectId,
+    Map<String, dynamic>? current,
+  }) async {
+    final response = await _dio.post(
+      '/assistant/chat',
+      data: {
+        'messages': messages,
+        if (subjectType != null) 'subject_type': subjectType,
+        if (subjectId != null) 'subject_id': subjectId,
+        if (current != null) 'current': current,
+      },
+      options: Options(
+        receiveTimeout: const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 10),
+      ),
+    );
+    return _asMap(response.data);
+  }
+
+  /// AI 自检：只回答模型通不通，不写任何东西。
+  Future<Map<String, dynamic>> assistantPing() async {
+    final response = await _dio.get(
+      '/assistant/ping',
+      options: Options(receiveTimeout: const Duration(seconds: 30)),
+    );
+    return _asMap(response.data);
   }
 
   Map<String, dynamic> _asMap(dynamic data) {

@@ -1,14 +1,16 @@
 """Family supervise: today overview, pending reviews, score adjust."""
+import json
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.db.session import get_db
-from app.middleware.auth import get_current_parent_user
+from app.middleware.auth import get_current_parent_user, require_parent_session
+from app.services.assistant_policy import KID_SCORE_ADJUST_DETAIL, PARENT_ONLY_DETAIL
 from app.crud.child import get_child_by_id, get_children_by_parent
 from app.crud.habit import build_today_plan
 from app.crud.reward import create_score_flow, update_child_score
@@ -18,6 +20,15 @@ from app.models.reward import RewardExchange
 from app.schemas.task import DailyCheckRecordResponse
 
 router = APIRouter(prefix="/api/family", tags=["family"])
+
+
+async def _require_score_adjust_parent(request: Request):
+    return await require_parent_session(request, detail=KID_SCORE_ADJUST_DETAIL)
+
+
+async def _require_review_parent(request: Request):
+    return await require_parent_session(request, detail=PARENT_ONLY_DETAIL)
+
 
 TYPE_LABELS = {
     "homework": "作业专注",
@@ -168,6 +179,16 @@ def _record_brief(r: DailyCheckRecord) -> dict:
         "pending_score": float(getattr(r, "pending_score", 0) or 0),
         "review_status": int(getattr(r, "review_status", 0) or 0),
         "parent_comment": getattr(r, "parent_comment", None),
+        # 证据打卡字段：老记录为空 / none，前端据此显示 AI 判定
+        "check_kind": getattr(r, "check_type", ""),
+        "evidence_kind": getattr(r, "evidence_kind", None),
+        "image_urls": (json.loads(r.image_urls) if getattr(r, "image_urls", None) else []),
+        "ai_status": getattr(r, "ai_status", None) or "none",
+        "ai_reason": getattr(r, "ai_reason", None),
+        "ai_confidence": float(getattr(r, "ai_confidence", 0) or 0),
+        "reward_kind": getattr(r, "reward_kind", None) or "none",
+        "auto_reward": bool(getattr(r, "auto_reward", False)),
+        "promise_text": getattr(r, "promise_text", None),
     }
 
 
@@ -200,7 +221,7 @@ def list_pending_checks(
 def review_check(
     record_id: int,
     body: ReviewRequest,
-    current_user=Depends(get_current_parent_user),
+    current_user=Depends(_require_review_parent),
     db: Session = Depends(get_db),
 ):
     record = db.query(DailyCheckRecord).filter(DailyCheckRecord.id == record_id).first()
@@ -247,7 +268,7 @@ def review_check(
 @router.post("/score-adjust")
 def score_adjust(
     body: ScoreAdjustRequest,
-    current_user=Depends(get_current_parent_user),
+    current_user=Depends(_require_score_adjust_parent),
     db: Session = Depends(get_db),
 ):
     child = get_child_by_id(db, body.child_id)

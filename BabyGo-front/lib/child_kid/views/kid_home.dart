@@ -1,17 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:babygo_front/controllers/child_controller.dart';
+import 'package:babygo_front/controllers/bond_controller.dart';
 import 'package:babygo_front/controllers/user_controller.dart';
 import 'package:babygo_front/controllers/tomato_controller.dart';
 import 'package:babygo_front/controllers/task_controller.dart';
 import 'package:babygo_front/services/api_service.dart';
+import 'package:babygo_front/services/bond_service.dart';
+import 'package:babygo_front/services/goal_service.dart';
 import 'package:babygo_front/utils/date_util.dart';
 import 'package:babygo_front/utils/storage_util.dart';
 import 'package:babygo_front/widgets/parent_gate.dart';
 import 'package:babygo_front/widgets/game_widgets.dart';
 import 'package:babygo_front/theme/app_theme.dart';
 import 'package:babygo_front/widgets/kid_decor.dart';
-import 'package:babygo_front/widgets/voice_assistant.dart';
+import 'package:babygo_front/widgets/star_bubble.dart';
 
 class KidHomeView extends StatefulWidget {
   @override
@@ -24,20 +29,47 @@ class _KidHomeViewState extends State<KidHomeView> {
   final TomatoController _tomatoController = Get.find();
   final TaskController _taskController = Get.find();
   final ApiService _apiService = Get.find();
+  final GoalService _goalService = Get.find();
   late Worker _checkRecordsWorker;
+
+  /// 家长/教练发过来的目标：点头才生效，所以得放在孩子看得到的地方。
+  List<Map<String, dynamic>> _invites = const [];
+
+  /// 家长定的「自律约定」：同样要孩子自己点头。
+  /// 这块以前只有家长那侧有页面，孩子什么也看不到，
+  /// 于是卡片永远停在「待确认」——两边都点不了，就是这个原因。
+  List<Map<String, dynamic>> _commitments = const [];
 
   int todayCheckCount = 0;
   int consecutiveDays = 0;
   Map<String, dynamic>? _todayPlan;
+  final GlobalKey _headerKey = GlobalKey();
+  double _headerHeight = 200;
 
   @override
   void initState() {
     super.initState();
     _loadTodayStats();
+    _loadInvites();
     // 从打卡页返回后同步刷新今日统计，避免首页数字停留在旧值。
     _checkRecordsWorker = ever(_taskController.checkRecords, (_) {
       _loadTodayStats();
     });
+    _reportPresence();
+  }
+
+  /// 给家长那边报个到：只是「这台设备还连着」，不是位置、也不是使用明细。
+  /// 家长侧据此判断「几天没连上」，分不出卸载、关机、没网、丢手机，所以只陈述事实。
+  Future<void> _reportPresence() async {
+    try {
+      final bonds = await Get.find<BondService>().myBonds();
+      if (bonds.isEmpty) return;
+      final first = Map<String, dynamic>.from(bonds.first as Map);
+      final id = first['bond']?['id'];
+      final bondId = id is int ? id : int.tryParse('$id');
+      if (bondId == null) return;
+      await Get.find<BondService>().deviceHeartbeat(bondId);
+    } catch (_) {}
   }
 
   @override
@@ -68,8 +100,19 @@ class _KidHomeViewState extends State<KidHomeView> {
     }
   }
 
+  void _measureHeader() {
+    final ctx = _headerKey.currentContext;
+    if (ctx == null) return;
+    final h = ctx.size?.height;
+    if (h == null) return;
+    if ((h - _headerHeight).abs() > 0.5) {
+      setState(() => _headerHeight = h);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -77,146 +120,356 @@ class _KidHomeViewState extends State<KidHomeView> {
         await _showExitDialog(context);
       },
       child: Scaffold(
-        backgroundColor: AppTokens.kidBg,
-        appBar: AppBar(
-          title: const Text(
-            '小成长星',
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 20,
-              letterSpacing: 2,
-            ),
-          ),
-          backgroundColor: Colors.transparent,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-          ),
-          flexibleSpace: ClipRRect(
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFFFB74D), Color(0xFFFF8A65)],
+        // 透明：圆角镂空看到下方滚动内容/背景，而不是米色楔形。
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            KidBackdrop(
+              colors: const [Color(0xFFFFF0D6), AppTokens.kidBg],
+              kidMode: true,
+              child: SingleChildScrollView(
+                // 头部是圆角卡片，贴着它的第一块内容要再让出一点，
+                // 否则上沿会被那 32 的圆角咬掉一截（实测「有件事…」标题会消失）。
+                padding: EdgeInsets.only(top: _headerHeight + 10),
+                child: Column(
+                  children: [
+                    _buildScoreBoard(),
+                    _buildGoalInvite(),
+                    _buildCommitmentInvite(),
+                    _buildTodayGoal(),
+                    _buildTomatoStatus(),
+                    _buildMenu(),
+                  ],
                 ),
               ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    right: 54,
-                    top: 6,
-                    child: Icon(Icons.cloud_rounded,
-                        size: 34, color: Colors.white.withOpacity(0.28)),
-                  ),
-                  Positioned(
-                    left: 70,
-                    bottom: 0,
-                    child: Icon(Icons.auto_awesome_rounded,
-                        size: 16, color: Colors.white.withOpacity(0.5)),
-                  ),
-                ],
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: KeyedSubtree(
+                key: _headerKey,
+                child: _buildHeader(),
               ),
             ),
-          ),
-          actions: [
-            IconButton(
-              tooltip: '家长解锁退出',
-              icon: const Icon(Icons.lock_outline),
-              onPressed: () => _showExitDialog(context),
+            Positioned(
+              right: 16,
+              bottom: 20,
+              child: _buildStarOrb(),
             ),
           ],
-        ),
-        body: KidBackdrop(
-          colors: const [Color(0xFFFFF0D6), AppTokens.kidBg],
-          kidMode: true,
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                _buildHeader(),
-                _buildScoreBoard(),
-                _buildVoiceEntry(),
-                _buildTodayGoal(),
-                _buildTomatoStatus(),
-                _buildMenu(),
-              ],
-            ),
-          ),
         ),
       ),
     );
   }
 
-  Widget _buildVoiceEntry() {
+
+  Future<void> _loadInvites() async {
     final child = _childController.selectedChild.value;
-    final childId = child.isNotEmpty ? (child['id'] as num?)?.toInt() : null;
+    final childId = (child['id'] as num?)?.toInt();
+    if (childId == null) return;
+    try {
+      final data = await _goalService.list(subjectType: 'child', subjectId: childId);
+      final items = data['items'];
+      if (!mounted) return;
+      setState(() {
+        _invites = (items is List)
+            ? items
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .where((g) => g['status'] == 'pending')
+                .toList()
+            : const [];
+      });
+    } catch (_) {}
+    _loadCommitments();
+  }
+
+  /// 拉一次「我这段家庭关系」+「里面还没确认的约定」。
+  Future<void> _loadCommitments() async {
+    try {
+      final bonds = await Get.find<BondService>().myBonds();
+      if (bonds.isEmpty) return;
+      final bond = Map<String, dynamic>.from(bonds.first as Map);
+      final id = (bond['bond']?['id'] as num?)?.toInt() ?? 0;
+      if (id == 0) return;
+      final list = await Get.find<BondService>().commitments(id);
+      if (!mounted) return;
+      setState(() {
+        _commitments = list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((c) => c['status'] == 'pending' && c['accepted'] != true)
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  /// 答应一条约定。
+  ///
+  /// 确认只在服务端落库，本机的应用限制是另一件事——
+  /// 所以这里先确认，再由执行器决定能不能真拦住；拦不住就直说，别哄孩子。
+  Future<void> _answerCommitment(Map<String, dynamic> item, bool accept) async {
+    final id = (item['id'] as num?)?.toInt();
+    if (id == null) return;
+    if (!accept) {
+      Get.snackbar('好，先不答应', '这条还留着，你想好了随时可以答应',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    try {
+      Map<String, dynamic> rules = {};
+      try {
+        final raw = item['rules_json']?.toString() ?? '{}';
+        rules = Map<String, dynamic>.from(
+            (const JsonDecoder()).convert(raw) as Map);
+      } catch (_) {}
+      await Get.find<BondService>().acceptCommitment(id);
+      final applied = await Get.find<BondController>()
+          .applyLocally(id, rules)
+          .catchError((_) => false);
+      await _loadCommitments();
+      if (!mounted) return;
+      Get.snackbar(
+        applied ? '好，就这么说定了' : '答应了，但这台手机拦不住 App',
+        applied ? '这一期从今天开始算' : '规则记下了，换个手机才管得住',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      Get.snackbar('没连上', '等下再试一次', snackPosition: SnackPosition.BOTTOM);
+    }
+  }
+
+  Future<void> _answerInvite(Map<String, dynamic> goal, bool accept) async {
+    final id = (goal['id'] as num?)?.toInt();
+    if (id == null) return;
+    try {
+      if (accept) {
+        await _goalService.confirm(id);
+      } else {
+        await _goalService.reject(id);
+      }
+      await _loadInvites();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(accept ? '好，今天就开始' : '已告诉他，换个说法再来'),
+        behavior: SnackBarBehavior.floating,
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('没连上，等下再试'),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  /// 孩子端的「约定」，不是「任务」：可以说不。
+  /// 家长定的「自律约定」：孩子自己点头才生效。
+  ///
+  /// 和孩子端的目标邀请分开写，是因为这是两回事：
+  /// 目标是「一起做点什么」，约定是「我这台手机会不会替我拦着点」。
+  /// 后者必须本人授权，所以按钮文案也要说清楚这一点。
+  Widget _buildCommitmentInvite() {
+    if (_commitments.isEmpty) return const SizedBox.shrink();
+    final item = _commitments.first;
+    Map<String, dynamic> rules = {};
+    try {
+      rules = Map<String, dynamic>.from(
+          (const JsonDecoder()).convert(item['rules_json']?.toString() ?? '{}') as Map);
+    } catch (_) {}
+    final minutes = rules['daily_minutes'];
+    final more = _commitments.length - 1;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-      child: PressableCard(
-        radius: 24,
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-        colors: const [Colors.white, Colors.white],
-        onTap: () async {
-          final applied = await openVoiceAssistant(
-            kidMode: true,
-            childId: childId,
-          );
-          if (applied == true) _refreshAfterVoice();
-        },
-        child: Row(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTokens.kidPrimary.withOpacity(0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFFFB74D), Color(0xFFF5576C)],
+            Row(
+              children: [
+                const Icon(Icons.handshake_rounded,
+                    size: 15, color: AppTokens.kidPrimary),
+                const SizedBox(width: 6),
+                Text(
+                  more > 0
+                      ? '有件事想和你约好（还有 $more 件）'
+                      : '有件事想和你约好',
+                  style: const TextStyle(
+                      fontSize: 11.5, color: AppTokens.kidPrimaryDark),
                 ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTokens.kidPink.withOpacity(0.28),
-                    blurRadius: 12,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.mic_rounded, color: Colors.white, size: 25),
+              ],
             ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '跟小星说句话',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppTokens.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: 3),
-                  Text(
-                    '说「我作业写完啦」，我帮你记星星',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 8),
+            Text('${item['title'] ?? '约定'}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(
+              minutes != null
+                  ? '每天专注 $minutes 分钟${_commitmentBlockText(rules)}'
+                  : '会替你挡掉一些 App${_commitmentBlockText(rules)}',
+              style: const TextStyle(fontSize: 12, color: AppTokens.textSecondary),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                color: Color(0xFFB9BECB), size: 22),
+            const SizedBox(height: 6),
+            const Text('你答应了，这台手机才会照做。不答应也没关系。',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: AppTokens.textSecondary)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTokens.kidPrimary,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: () => _answerCommitment(item, true),
+                    child: const Text('好，我答应'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                TextButton(
+                  onPressed: () => _answerCommitment(item, false),
+                  child: const Text('先不要'),
+                ),
+              ],
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  String _commitmentBlockText(Map<String, dynamic> rules) {
+    final cats = rules['blocked_categories'];
+    if (cats is List && cats.isNotEmpty) {
+      const names = {
+        'social': '社交',
+        'game': '游戏',
+        'video': '视频',
+        'shopping': '购物',
+      };
+      final label = cats
+          .map((e) => names['$e'] ?? '$e')
+          .where((e) => e.isNotEmpty)
+          .join('、');
+      if (label.isNotEmpty) return '，挡掉$label';
+    }
+    final pkgs = rules['blocked_packages'];
+    if (pkgs is List && pkgs.isNotEmpty) return '，挡掉 ${pkgs.length} 个 App';
+    return '';
+  }
+
+  Widget _buildGoalInvite() {
+    if (_invites.isEmpty) return const SizedBox.shrink();
+    final g = _invites.first;
+    final standard = '${g['standard'] ?? ''}';
+    final why = '${g['why'] ?? ''}';
+    final more = _invites.length - 1;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTokens.kidPrimary.withOpacity(0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.favorite_rounded, size: 15, color: AppTokens.kidPink),
+                const SizedBox(width: 6),
+                Text(
+                  more > 0 ? '有件事想和你一起做（还有 $more 件）' : '有件事想和你一起做',
+                  style: const TextStyle(fontSize: 11.5, color: AppTokens.kidPrimaryDark),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('${g['title'] ?? ''}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            if (standard.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(standard,
+                  style: const TextStyle(fontSize: 12, color: AppTokens.textSecondary)),
+            ],
+            if (why.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('「$why」',
+                  style: const TextStyle(fontSize: 11.5, height: 1.45, color: AppTokens.textSecondary)),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTokens.kidPrimary,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: () => _answerInvite(g, true),
+                    child: const Text('好呀，试试'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                TextButton(
+                  onPressed: () => _answerInvite(g, false),
+                  child: const Text('还不想'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 右下角的星：点开就聊，聊完盖住当前页，关掉原样回来。
+  Widget _buildStarOrb() {
+    final child = _childController.selectedChild.value;
+    final childId = child.isNotEmpty ? (child['id'] as num?)?.toInt() : null;
+    return GestureDetector(
+      onTap: () async {
+        final applied = await openStarBubble(
+          kidMode: true,
+          childId: childId,
+          childName: child.isNotEmpty ? '${child['name']}' : null,
+        );
+        if (applied == true) _refreshAfterVoice();
+      },
+      child: Container(
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFC46B), AppTokens.kidPink],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppTokens.kidPink.withOpacity(0.34),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: const Icon(Icons.auto_awesome_rounded,
+            color: Colors.white, size: 27),
       ),
     );
   }
@@ -405,141 +658,188 @@ class _KidHomeViewState extends State<KidHomeView> {
   }
 
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFC46B), Color(0xFFFF8FA3)],
+    final topPadding = MediaQuery.paddingOf(context).top;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFB74D), Color(0xFFFF8A65)],
+          ),
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: -14,
-            top: 46,
-            child: Icon(Icons.cloud_rounded,
-                size: 72, color: Colors.white.withOpacity(0.22)),
-          ),
-          Positioned(
-            right: -10,
-            bottom: 4,
-            child: Icon(Icons.cloud_rounded,
-                size: 56, color: Colors.white.withOpacity(0.18)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 26),
-            child: Obx(() {
-              final child = _childController.selectedChild.value.isNotEmpty
-                  ? _childController.selectedChild.value
-                  : (_childController.children.isNotEmpty
-                      ? _childController.children[0]
-                      : {'name': '宝贝'});
-              final tipRaw = _todayPlan?['habit']?['encouragement']?.toString();
-              final tip =
-                  (tipRaw != null && tipRaw.isNotEmpty && !_looksBroken(tipRaw))
-                      ? tipRaw
-                      : '今天也要加油哦！';
-              final score = ((child['available_score'] ?? 0) as num).toInt();
-              return Row(
-                children: [
-                  Container(
-                    width: 68,
-                    height: 68,
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.white.withOpacity(0.5),
-                          blurRadius: 0,
-                          spreadRadius: 1,
-                        ),
-                      ],
+        child: Stack(
+          children: [
+            Positioned(
+              left: -14,
+              top: 52,
+              child: Icon(Icons.cloud_rounded,
+                  size: 72, color: Colors.white.withOpacity(0.22)),
+            ),
+            Positioned(
+              right: 54,
+              top: topPadding + 8,
+              child: Icon(Icons.cloud_rounded,
+                  size: 34, color: Colors.white.withOpacity(0.28)),
+            ),
+            Positioned(
+              left: 70,
+              top: topPadding + 28,
+              child: Icon(Icons.auto_awesome_rounded,
+                  size: 16, color: Colors.white.withOpacity(0.5)),
+            ),
+            Positioned(
+              right: -10,
+              bottom: 4,
+              child: Icon(Icons.cloud_rounded,
+                  size: 56, color: Colors.white.withOpacity(0.18)),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(height: topPadding),
+                SizedBox(
+                  height: kToolbarHeight,
+                  child: NavigationToolbar(
+                    middle: const Text(
+                      '小成长星',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 20,
+                        letterSpacing: 2,
+                        color: Colors.white,
+                      ),
                     ),
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFFFFF3D6), Color(0xFFFFE0B2)],
-                        ),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.child_care,
-                          size: 34,
-                          color: Color(0xFFF5A623),
-                        ),
-                      ),
+                    trailing: IconButton(
+                      tooltip: '家长解锁退出',
+                      icon: const Icon(Icons.lock_outline, color: Colors.white),
+                      onPressed: () => _showExitDialog(context),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 26),
+                  child: Obx(() {
+                    final child =
+                        _childController.selectedChild.value.isNotEmpty
+                            ? _childController.selectedChild.value
+                            : (_childController.children.isNotEmpty
+                                ? _childController.children[0]
+                                : {'name': '宝贝'});
+                    final tipRaw =
+                        _todayPlan?['habit']?['encouragement']?.toString();
+                    final tip = (tipRaw != null &&
+                            tipRaw.isNotEmpty &&
+                            !_looksBroken(tipRaw))
+                        ? tipRaw
+                        : '今天也要加油哦！';
+                    final score =
+                        ((child['available_score'] ?? 0) as num).toInt();
+                    return Row(
                       children: [
-                        Text(
-                          '你好，${child['name']}!',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w900,
+                        Container(
+                          width: 68,
+                          height: 68,
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
                             color: Colors.white,
-                            shadows: [
-                              Shadow(
-                                color: Color(0x33FF6F00),
-                                offset: Offset(0, 1.5),
-                                blurRadius: 2,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.white.withOpacity(0.5),
+                                blurRadius: 0,
+                                spreadRadius: 1,
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.26),
-                            borderRadius: BorderRadius.circular(99),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFFFFF3D6), Color(0xFFFFE0B2)],
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.child_care,
+                                size: 34,
+                                color: Color(0xFFF5A623),
+                              ),
+                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.wb_sunny_rounded,
-                                  size: 13, color: Colors.white),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  tip,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              Text(
+                                '你好，${child['name']}!',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  shadows: [
+                                    Shadow(
+                                      color: Color(0x33FF6F00),
+                                      offset: Offset(0, 1.5),
+                                      blurRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.26),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.wb_sunny_rounded,
+                                        size: 13, color: Colors.white),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        tip,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(left: 8, top: 6, right: 2),
+                          child: LevelBadge(score: score),
+                        ),
                       ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8, top: 6, right: 2),
-                    child: LevelBadge(score: score),
-                  ),
-                ],
-              );
-            }),
-          ),
-        ],
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -618,58 +918,48 @@ class _KidHomeViewState extends State<KidHomeView> {
     );
   }
 
+  /// 小孩视图里不提供「退出登录」「结束关系」。
+  ///
+  /// 唯一留着的出口是「家长解锁」——它要家长密码，孩子打不开；
+  /// 家长把自己手机交给孩子用时，靠它切回自己的空间。
+  /// 提供「点这里就能自由」的按钮既拦不住孩子，又给了错误暗示，所以不做。
+  /// 退出小孩模式。
+  ///
+  /// 为什么默认一定要密码：小孩会话是服务端换出来的一张新令牌，本地没有任何东西
+  /// 能还原家长身份，所以「不给密码就退出」做不到「回到家长空间」——只能做到登出。
+  /// 于是这个开关的含义就是：开着 = 要密码才能走（换回家长令牌），
+  /// 关着 = 不拦，但会退出登录、回到登录页，孩子依然到不了家长空间。
   Future<void> _showExitDialog(BuildContext context) async {
-    await showDialog(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('离开儿童模式'),
-          content: const Text('退出需要家长确认，避免孩子误操作。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('继续玩'),
+    final locked = StorageUtil().getKidExitLockEnabled();
+    if (!locked) {
+      final ok = await Get.dialog<bool>(
+            AlertDialog(
+              title: const Text('退出小孩模式'),
+              content: const Text('退出后要重新登录才能进来。确定退出吗？'),
+              actions: [
+                TextButton(
+                  onPressed: () => Get.back(result: false),
+                  child: const Text('再待会儿'),
+                ),
+                FilledButton(
+                  onPressed: () => Get.back(result: true),
+                  child: const Text('退出'),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                await _exitKidMode(fullLogout: false);
-              },
-              child: const Text('回到角色选择'),
-            ),
-            TextButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                await _exitKidMode(fullLogout: true);
-              },
-              child: const Text('退出登录', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _exitKidMode({required bool fullLogout}) async {
-    final storage = StorageUtil();
-    if (storage.getKidExitLockEnabled()) {
-      final ok = await ParentGate.challenge(
-        title: fullLogout ? '确认退出登录' : '回到家长控制',
-        message: fullLogout ? '请输入家长密码以退出账号' : '请输入家长密码以离开儿童模式',
-      );
-      if (!ok) {
-        Get.snackbar('未通过', '需要正确的家长密码', snackPosition: SnackPosition.BOTTOM);
-        return;
-      }
-    }
-    if (fullLogout) {
+          ) ??
+          false;
+      if (!ok) return;
       _userController.logout();
       Get.offAllNamed('/login');
-    } else {
-      _userController.setRole('');
-      storage.saveCurrentChild(null);
-      Get.offAllNamed('/role/select');
+      return;
     }
+
+    await ParentGate.challenge(
+      title: '家长解锁',
+      message: '输入家长密码，回到自己的空间',
+      exchangeToParent: true,
+    );
   }
 
   Widget _statItem(String label, String value, IconData icon, Color color) {
@@ -744,10 +1034,10 @@ class _KidHomeViewState extends State<KidHomeView> {
                     ),
                   ),
                   ElevatedButton(
-                    onPressed: () => _tomatoController.stopTomato(4),
-                    style:
-                        ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                    child: Text('放弃', style: TextStyle(color: Colors.white)),
+                    onPressed: () => Get.toNamed('/kid/tomato'),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTokens.kidPink),
+                    child: Text('继续专注', style: TextStyle(color: Colors.white)),
                   ),
                 ],
               ),

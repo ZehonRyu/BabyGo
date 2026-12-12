@@ -22,9 +22,13 @@ class TomatoController extends GetxController {
     return id;
   }
 
+  /// 当前专注主体：null 表示孩子模式；否则传统一主体，如 {'subject_type':'user'}。
+  Map<String, dynamic>? subject;
+
   Future<bool> startTomato(int childId, int? taskId, int durationMinutes, String deviceType) async {
     try {
-      final response = await _apiService.startTomato(childId, taskId, durationMinutes, deviceType);
+      final response = await _apiService.startTomato(childId, taskId, durationMinutes, deviceType,
+          subject: subject);
       currentTomato
         ..clear()
         ..assignAll(Map<String, dynamic>.from(response));
@@ -62,7 +66,7 @@ class TomatoController extends GetxController {
     _pollTimer = Timer.periodic(Duration(seconds: 3), (_) async {
       if (!isRunning.value || _watchingChildId == null) return;
       try {
-        final status = await _apiService.getTomatoStatus(_watchingChildId!);
+        final status = await _apiService.getTomatoStatus(_watchingChildId!, subject: subject);
         final active = status['active'] == true || Safe.asInt(status['focus_status']) == 1;
         if (!active) {
           // 被家长远程终止或其它端结束
@@ -149,8 +153,12 @@ class TomatoController extends GetxController {
   }
 
   Future<void> fetchTomatoStatus(int childId) async {
+    if (isRunning.value && _watchingChildId == childId && _timer != null) {
+      // 小星确认后已经通过 startTomato 进入倒计时，避免重复拉状态再开一组计时器
+      return;
+    }
     try {
-      final response = await _apiService.getTomatoStatus(childId);
+      final response = await _apiService.getTomatoStatus(childId, subject: subject);
       final map = Map<String, dynamic>.from(response);
       final active = map['active'] == true || Safe.asInt(map['focus_status']) == 1;
       if (!active) {

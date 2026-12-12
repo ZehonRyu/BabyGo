@@ -12,6 +12,14 @@
         <el-form-item prop="password">
           <el-input v-model="form.password" type="password" placeholder="密码" prefix-icon="Lock" />
         </el-form-item>
+        <el-form-item prop="code">
+          <div style="display: flex; gap: 8px; width: 100%">
+            <el-input v-model="form.code" placeholder="短信验证码（默认 123456）" prefix-icon="Message" maxlength="6" />
+            <el-button :disabled="countdown > 0" @click="sendCode" style="width: 120px">
+              {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+            </el-button>
+          </div>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleLogin" :loading="loading" class="login-btn">
             登录
@@ -36,8 +44,34 @@ const loading = ref(false)
 
 const form = reactive({
   phone: '',
-  password: ''
+  password: '',
+  code: ''
 })
+
+const countdown = ref(0)
+let timer: any = null
+
+const sendCode = async () => {
+  if (!/^1[3-9]\d{9}$/.test(form.phone)) {
+    ElMessage.warning('请先输入正确的手机号')
+    return
+  }
+  try {
+    const res: any = await userApi.sendSmsCode({ phone: form.phone, purpose: 'login' })
+    countdown.value = res.interval || 60
+    timer && clearInterval(timer)
+    timer = setInterval(() => {
+      countdown.value -= 1
+      if (countdown.value <= 0) {
+        clearInterval(timer)
+        timer = null
+      }
+    }, 1000)
+    ElMessage.success(res.dev_code ? `测试验证码：${res.dev_code}` : '验证码已发送')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '验证码发送失败')
+  }
+}
 
 const rules = {
   phone: [
@@ -47,6 +81,10 @@ const rules = {
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
     { min: 6, message: '密码长度至少6位', trigger: 'blur' }
+  ],
+  code: [
+    { required: true, message: '请输入短信验证码', trigger: 'blur' },
+    { min: 4, message: '验证码格式不正确', trigger: 'blur' }
   ]
 }
 
@@ -64,8 +102,8 @@ const handleLogin = async () => {
     store.setUser(res.user)
     router.push('/dashboard')
     ElMessage.success('登录成功')
-  } catch (error) {
-    ElMessage.error('登录失败，请检查账号密码')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.detail || '登录失败，请检查账号、密码与验证码')
   } finally {
     loading.value = false
   }

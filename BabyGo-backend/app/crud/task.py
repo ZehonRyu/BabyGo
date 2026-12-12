@@ -13,18 +13,37 @@ def get_tasks_by_parent(db: Session, parent_id: int) -> list:
     return db.query(TaskConfig).filter(TaskConfig.parent_id == parent_id, TaskConfig.is_active == True).all()
 
 def get_tasks_by_child(db: Session, child_id: int) -> list:
+    from sqlalchemy import or_, and_
     return db.query(TaskConfig).filter(
-        (TaskConfig.child_id == child_id) | (TaskConfig.child_id.is_(None)),
+        or_(
+            and_(TaskConfig.subject_type == "child", TaskConfig.subject_id == child_id),
+            TaskConfig.child_id == child_id,
+            TaskConfig.child_id.is_(None),
+        ),
         TaskConfig.is_active == True
+    ).all()
+
+
+def get_tasks_by_subject(db: Session, subject_type: str, subject_id: int) -> list:
+    return db.query(TaskConfig).filter(
+        TaskConfig.subject_type == subject_type,
+        TaskConfig.subject_id == subject_id,
+        TaskConfig.is_active == True,
     ).all()
 
 def create_task(db: Session, parent_id: int, task: TaskConfigCreate) -> TaskConfig:
     reward_score = task.score if task.score is not None else task.reward_score
     cycle_type = task.frequency_type if task.frequency_type is not None else task.cycle_type
     
+    stype = getattr(task, "subject_type", None) or "child"
+    sid = getattr(task, "subject_id", None)
+    if sid is None:
+        sid = task.child_id
     db_task = TaskConfig(
         parent_id=parent_id,
-        child_id=task.child_id,
+        child_id=task.child_id if stype == "child" else None,
+        subject_type=stype,
+        subject_id=sid,
         task_name=task.task_name,
         task_type=task.task_type or "check",
         cycle_type=cycle_type or "daily",
@@ -74,8 +93,14 @@ def create_check_record(
     pending_score: float = 0.0,
 ) -> DailyCheckRecord:
     image_urls_str = json.dumps(record.image_urls) if record.image_urls else None
+    stype = getattr(record, "subject_type", None) or "child"
+    sid = getattr(record, "subject_id", None)
+    if sid is None:
+        sid = record.child_id
     db_record = DailyCheckRecord(
-        child_id=record.child_id,
+        child_id=record.child_id if stype == "child" else None,
+        subject_type=stype,
+        subject_id=sid,
         task_id=record.task_id,
         check_type=record.check_type,
         content=record.content,
@@ -94,6 +119,15 @@ def get_check_records_by_child(db: Session, child_id: int, page: int = 1, page_s
     offset = (page - 1) * page_size
     return db.query(DailyCheckRecord).filter(
         DailyCheckRecord.child_id == child_id
+    ).order_by(DailyCheckRecord.check_time.desc()).offset(offset).limit(page_size).all()
+
+
+def get_check_records_by_subject(db: Session, subject_type: str, subject_id: int,
+                                 page: int = 1, page_size: int = 20) -> list:
+    offset = (page - 1) * page_size
+    return db.query(DailyCheckRecord).filter(
+        DailyCheckRecord.subject_type == subject_type,
+        DailyCheckRecord.subject_id == subject_id,
     ).order_by(DailyCheckRecord.check_time.desc()).offset(offset).limit(page_size).all()
 
 def get_check_records_by_date(db: Session, child_id: int, start_date: datetime, end_date: datetime) -> list:

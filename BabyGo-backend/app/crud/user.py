@@ -43,3 +43,11 @@ def update_user_info(db: Session, user_id: int, nickname: str = None, avatar_url
         db.commit()
         db.refresh(user)
     return user
+
+
+def delete_user(db: Session, user_id: int) -> None:
+    user = get_user_by_id(db, user_id)
+    if not user:
+        return
+    db.delete(user)
+    db.commit()
